@@ -1,0 +1,84 @@
+// Names drawn over the sky on a plain 2D canvas, most important first.
+// A name is skipped if it would touch one already drawn.
+
+import { applyMatrix } from './astro.js';
+import { direction, project } from './projection.js';
+
+const COMPASS = [['North', 0], ['North-east', 45], ['East', 90], ['South-east', 135], ['South', 180], ['South-west', 225], ['West', 270], ['North-west', 315]];
+const SANS = '"Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif', SERIF = 'Alegreya, Georgia, serif';
+
+export function createLabels(canvas) {
+  const ctx = canvas.getContext('2d');
+  let width = 1, height = 1;
+  return {
+    resize(w, h, dpr) {
+      width = w; height = h;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    },
+
+    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, selected }) {
+      ctx.clearRect(0, 0, width, height);
+      const taken = [];
+      const at = (dir) => project(dir, matrix, view.fov, width, height);
+      const colour = (normal) => (show.red ? '#ff5a4d' : normal);
+
+      const write = (text, dir, { font, fill, dx = 0, dy = 0, align = 'left', force = false }) => {
+        const p = at(dir);
+        if (p.behind || p.x < -80 || p.y < 0 || p.x > width + 80 || p.y > height) return;
+        ctx.font = font;
+        const w = ctx.measureText(text).width, x = p.x + dx - (align === 'center' ? w / 2 : 0), y = p.y + dy;
+        const box = [x - 5, y - 15, x + w + 5, y + 6];
+        if (!force && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
+        taken.push(box);
+        ctx.fillStyle = colour(fill);
+        ctx.shadowColor = 'rgba(4,5,14,.9)';
+        ctx.shadowBlur = 4;
+        ctx.fillText(text, x, y);
+        ctx.shadowBlur = 0;
+      };
+
+      if (selected) {
+        const p = at(selected.now);
+        if (!p.behind) {
+          ctx.strokeStyle = colour('#ffb59a');
+          ctx.lineWidth = 1.75;
+          for (let k = 0; k < 4; k++) {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, selected.reach, k * Math.PI / 2 + 0.35, k * Math.PI / 2 + 1.22);
+            ctx.stroke();
+          }
+        }
+        write(selected.name, selected.now, { font: `700 18px ${SANS}`, fill: '#ffb59a', dx: selected.reach + 6, dy: 5, force: true });
+      }
+
+      for (const [name, az] of COMPASS) {
+        const main = az % 90 === 0;
+        write(name, direction(az, 0), { font: `${main ? 700 : 400} ${main ? 18 : 15}px ${SANS}`, fill: main ? '#ece8f2' : '#a6acc6', dy: 24, align: 'center' });
+      }
+      if (!show.names) return;
+
+      const above = (dir) => !show.ground || dir[1] > 0.02;
+      for (const b of bodies) {
+        const bright = b.mag < limit || b.name === 'Moon';
+        if (b.name !== selected?.name && bright && above(b.dir)) write(b.name, b.dir, { font: `700 16px ${SANS}`, fill: '#ffe2c4', dx: 13, dy: 5 });
+      }
+
+      const reach = Math.min(limit - 1, 1.6 + 2.6 * Math.log2(80 / spread));
+      for (const s of stars) {
+        if (s.mag > reach) break; // sorted by brightness, so the rest are fainter
+        if (s.name === selected?.name || (!s.proper && spread > 25)) continue;
+        const dir = applyMatrix(sky, s.dir);
+        if (above(dir)) write(s.proper || s.formal, dir, { font: `400 15px ${SANS}`, fill: '#d5d3e4', dx: 10, dy: 5 });
+      }
+
+      if (naked < 1) return;
+      for (const c of constellations) {
+        if (c.name === selected?.name || (c.rank > 2 && spread > 90)) continue;
+        const dir = applyMatrix(sky, c.dir);
+        if (above(dir)) write(c.name, dir, { font: `italic 500 19px ${SERIF}`, fill: '#8e97c4', align: 'center' });
+      }
+    },
+  };
+}

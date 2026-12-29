@@ -1,0 +1,118 @@
+/* Colours come from the sky itself: ink from deep night, peach from dusk. */
+:root {
+  color-scheme: dark;
+  --ink: #0a0d1f;
+  --plate: #151b36;
+  --raised: #232b50;
+  --text: #ece8f2;
+  --quiet: #a6acc6;
+  --dusk: #ffb59a;
+}
+/* Red light keeps eyes adapted to the dark, so nothing here may be blue or green. */
+.red {
+  --ink: #0b0000;
+  --plate: #1a0302;
+  --raised: #380805;
+  --text: #ff5a4d;
+  --quiet: #d8443a;
+  --dusk: #ff5a4d;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--ink); color: var(--text);
+  font: 17px/1.4 "Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif;
+}
+[hidden] { display: none !important; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#stage { position: relative; flex: 1; min-height: 0; }
+#sky, #labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+#sky { touch-action: none; cursor: grab; outline-offset: -3px; }
+#sky:active { cursor: grabbing; }
+#labels { pointer-events: none; }
+#message {
+  position: absolute; top: 76px; left: 16px; right: 16px; margin: 0 auto; width: fit-content; max-width: 34em;
+  padding: 8px 14px; background: var(--plate); border-radius: 6px; z-index: 1;
+}
+#message:empty { display: none; }
+
+button, input, select {
+  font: inherit; color: inherit; min-height: 44px; padding: 0 14px;
+  background: var(--plate); border: 0; border-radius: 6px;
+}
+button { cursor: pointer; font-weight: 500; }
+button svg { display: block; fill: none; }
+button:hover, select:hover { background: var(--raised); }
+button[aria-expanded="true"] { background: var(--raised); }
+:focus-visible { outline: 2px solid var(--dusk); outline-offset: 2px; }
+::placeholder { color: var(--quiet); opacity: 1; }
+.main { background: var(--dusk); color: var(--ink); font-weight: 700; }
+.main:hover { background: var(--text); }
+
+header { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; z-index: 3; pointer-events: none; }
+header > * { pointer-events: auto; }
+#view-button { flex: none; }
+#place-button { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+#search-box { position: relative; flex: 0 1 300px; margin-left: auto; }
+#search { width: 100%; }
+#results {
+  position: absolute; top: 50px; left: 0; right: 0; margin: 0; padding: 6px; list-style: none;
+  background: var(--plate); border-radius: 6px;
+}
+#results li { padding: 10px; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+#results li[aria-selected="true"], #results li:hover { background: var(--raised); }
+#results small { font-size: 15px; color: var(--quiet); text-align: right; }
+
+.panel { position: absolute; top: 64px; z-index: 4; padding: 16px; background: var(--plate); border-radius: 6px; width: 280px; max-width: calc(100vw - 24px); }
+.panel input:not([type="checkbox"]), .panel select, .panel button:not(.main) { background: var(--raised); width: 100%; }
+#place-panel { left: 12px; display: grid; gap: 8px; }
+#place-panel p { margin: 0; color: var(--dusk); }
+#place-panel p:empty { display: none; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#view-panel { right: 12px; width: 230px; padding: 8px 16px; }
+#view-panel label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+input[type="checkbox"] { min-height: 0; width: 20px; height: 20px; margin: 0; accent-color: var(--dusk); }
+
+#card {
+  position: absolute; right: 12px; top: 72px; width: 300px; padding: 18px 20px 20px; z-index: 2;
+  background: var(--plate); border-radius: 6px;
+}
+#close { position: absolute; top: 6px; right: 6px; padding: 0 12px; }
+#card h2 { margin: 0 40px 0 0; font: 500 30px/1.1 Alegreya, Georgia, serif; }
+#card p { margin: 4px 0 0; color: var(--quiet); }
+#card #card-where { margin-top: 12px; color: var(--dusk); font-weight: 500; }
+#card dl { margin: 12px 0 0; display: flex; flex-direction: column; gap: 4px; }
+#card dl div { display: flex; justify-content: space-between; gap: 16px; }
+#card dt { color: var(--quiet); }
+#card dd { margin: 0; text-align: right; }
+
+footer {
+  background: var(--plate);
+  padding: 8px max(12px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-bottom));
+}
+#controls { display: flex; align-items: center; justify-content: center; gap: 4px; margin-bottom: 6px; }
+#zone { color: var(--quiet); padding-right: 8px; }
+#when { padding: 0 6px; }
+#night { display: block; width: 100%; height: 72px; cursor: ew-resize; touch-action: none; border-radius: 6px; }
+
+@media (max-width: 640px) {
+  #controls { display: grid; grid-template-columns: 44px 1fr auto 60px; }
+  #play { order: 1; padding: 0 12px; }
+  #speed { order: 2; padding: 0 4px; }
+  #earlier, #later { padding: 0 10px; }
+  #earlier { order: 3; } #later { order: 4; padding: 0 4px; }
+  #when { order: 5; grid-column: 1 / 3; }
+  #zone { order: 6; padding: 0; text-align: center; }
+  #now { order: 7; }
+  #card { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; padding: 14px 16px; }
+  #card h2 { font-size: 25px; }
+  #card p { margin-top: 2px; } #card #card-where { margin-top: 4px; }
+  #card dl { margin-top: 6px; flex-flow: row wrap; gap: 2px 18px; }
+  #card dl div { gap: 7px; }
+  #place-button { max-width: 40vw; flex: none; }
+}
+@media (max-height: 520px) {
+  #card { top: 64px; bottom: auto; max-height: calc(100% - 72px); overflow-y: auto; }
+  #night { height: 48px; }
+}
