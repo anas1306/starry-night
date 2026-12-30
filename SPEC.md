@@ -150,6 +150,8 @@ Everywhere
 
 - R16. Smooth: 60 frames a second on a recent phone, never below 30.
 - R17. Works at 360 px wide, by touch, and by keyboard.
+- R29. The page credits its data and code where a visitor can find them. The
+  star catalogue's licence requires it.
 
 ## 6. Edge cases
 
