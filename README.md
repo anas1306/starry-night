@@ -1,5 +1,7 @@
 # Starry Night
 
+**[Open it](https://anas1306.github.io/starry-night/)**
+
 The real sky above any place and time, in the browser, with what is worth looking
 at tonight and what is coming up. You stand in a field you can walk around, with
 telescopes, binoculars and a logbook. The plan is one app that also says where on PEI to go tonight and what kind of star you are looking at.
