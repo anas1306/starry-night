@@ -14,10 +14,10 @@ export const SWITCHES = [
     ['planets', 'Sun, Moon and planets'], ['milky', 'Milky Way'], ['deep', 'Galaxies and nebulae'],
     ['meteors', 'Meteors'], ['twinkle', 'Twinkling'], ['daylight', 'Daylight and moonlight'],
   ] },
-  { title: 'Around you', items: [['ground', 'Landscape'], ['red', 'Red light for night vision']] },
+  { title: 'Around you', items: [['ground', 'Landscape'], ['field', 'Your field and tools'], ['red', 'Red light for night vision']] },
 ];
 
-const SKY = ['planets', 'milky', 'deep', 'meteors', 'twinkle', 'daylight', 'ground'];
+const SKY = ['planets', 'milky', 'deep', 'meteors', 'twinkle', 'daylight', 'ground', 'field'];
 
 /** `on` lists the switches a view turns on. Everything else goes off, except red light. */
 export const VIEWS = [

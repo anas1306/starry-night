@@ -22,6 +22,8 @@ In, one slice at a time:
 - Slice 1, the sky: R1 to R8
 - Slice 1b, tonight and events: R18 to R21, from feedback on slice 1
 - Slice 1c, your controls: R24 to R28, from feedback on slice 1b
+- Slice 1d, your field: F1 to F7, from feedback on slice 1b
+- Next, real readings from recent nights: drafted in `docs/SPEC-observatory-draft.md`, waiting for approval
 - Slice 2, where to go tonight: R9 to R12
 - Slice 3, star types: R13 to R15
 
@@ -36,6 +38,7 @@ best reason to make a phone app later, so nothing here should block it.
 | Stars | HYG v4.1 | position, brightness, colour, distance, spectral type; CC BY-SA |
 | Constellation lines, names, Milky Way outline | d3-celestial | BSD-3 |
 | Sun, Moon, planets | astronomy-engine | computed in the browser; MIT |
+| Moon's seas and named craters | rounded published positions, typed into `src/moonmap.js` | painted by us; the smallest craters are invented |
 | Meteor showers | International Meteor Organization, 2027 calendar | peak position of the Sun, so it works for any year |
 | Online search | Wikidata | public domain (CC0), no key, callable from a browser; SIMBAD refuses calls from web pages |
 | Light pollution | David Lorenz's atlas | slice 2; check reuse terms before publishing |
@@ -121,6 +124,28 @@ selecting a star should track it.
   highest point, its real size and light output, how long its light has
   travelled, and what its type means. Estimates say "about".
 
+Slice 1d, your field
+
+Feedback on slice 1b: a place to move around in, with tools, where objectives can
+be ignored at any moment.
+
+- F1. You stand in a dark field and walk: WASD or by clicking the ground.
+  Walls, tables and telescopes stop you, and you slide along them.
+- F2. Things to use: a telescope, binoculars, a logbook, a red lantern, a
+  reclining chair, and an observatory with a bigger telescope. Click one, near
+  or far, and you walk there and use it. E uses whatever is in reach.
+- F3. The observatory hides the sky, except through the door and the slit in
+  its dome. The slit turns to face what the telescope points at.
+- F4. At an eyepiece you see a round, magnified view that stays on the thing
+  you selected. E, Escape or Step back leaves.
+- F5. Close up, planets are discs with their true size, tilt and phase, Saturn
+  has its rings, Jupiter its four big moons where they really are, and the Moon
+  its seas and largest craters.
+- F6. The logbook keeps what you looked at, when, where, with what, and your
+  note. It stays in this browser and can be saved as a text file.
+- F7. Nothing is ever compulsory. Looking around, searching, selecting, time
+  and place work the same wherever you stand, and the field can be switched off.
+
 Everywhere
 
 - R16. Smooth: 60 frames a second on a recent phone, never below 30.
@@ -136,6 +161,8 @@ Everywhere
   unless this computer's own zone is within two hours of that.
 - No WebGL: say what is wrong, not a blank page.
 - Online search fails, finds nothing, or finds something that is not in the sky: say which.
+- Browser storage full or blocked: say the note was not kept; never lose it silently.
+- Telescope asked to look at something below the horizon: say so.
 - Cloud forecast unavailable: score without it and say so. Never guess.
 - Stars with no measured distance or colour: say "not measured".
 

@@ -54,9 +54,11 @@
   </details>
   <details id="keys">
     <summary>Keys</summary>
-    <p><kbd>H</kbd> hide controls, <kbd>F</kbd> full screen, <kbd>N</kbd> names, <kbd>L</kbd> lines, <kbd>G</kbd> landscape, <kbd>R</kbd> red light, <kbd>T</kbd> track, <kbd>Space</kbd> play time, arrows look around, <kbd>+</kbd> and <kbd>−</kbd> zoom</p>
+    <p><kbd>H</kbd> hide controls, <kbd>F</kbd> full screen, <kbd>N</kbd> names, <kbd>L</kbd> lines, <kbd>G</kbd> landscape, <kbd>R</kbd> red light, <kbd>T</kbd> track, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk, <kbd>E</kbd> use what is in front of you, <kbd>Space</kbd> play time, arrows look around, <kbd>+</kbd> and <kbd>−</kbd> zoom</p>
   </details>
 </div>
+<div id="eyepiece" hidden></div>
+<button id="use"></button>
 <button id="unbare">Show controls</button>
 
 <section id="guide" aria-labelledby="guide-title">
@@ -70,7 +72,7 @@
     <ul id="guide-items"></ul>
     <h2>Coming up</h2>
     <ul id="guide-events"></ul>
-    <p class="hint">Pick anything, here or in the sky, and the view follows it. Drag the sky to look around, and drag the strip at the bottom to move through the night. A fist at arm’s length is about 10° of sky.</p>
+    <p class="hint">Pick anything, here or in the sky, and the view follows it. Drag the sky to look around. Click a tool or the ground to walk there, or use W, A, S and D. Drag the strip at the bottom to move through the night. A fist at arm’s length is about 10° of sky.</p>
   </div>
 </section>
 
@@ -81,7 +83,11 @@
   <h2 id="card-name"></h2>
   <p id="card-kind"></p>
   <p id="card-where"></p>
-  <button id="track" aria-pressed="false">Track it</button>
+  <div class="actions">
+    <button id="track" aria-pressed="false">Track it</button>
+    <button id="closer">Telescope</button>
+    <button id="note">Note</button>
+  </div>
   <p id="card-about"></p>
   <dl id="card-facts"></dl>
   <details id="card-more">
@@ -92,6 +98,24 @@
   <a id="card-link" target="_blank" rel="noopener">Read about it on Wikipedia</a>
   <p id="card-source"></p>
 </aside>
+
+<dialog id="log" aria-labelledby="log-title">
+  <h2 id="log-title">Logbook</h2>
+  <button id="log-close" aria-label="Close the logbook">
+    <svg viewBox="0 0 20 20" width="20" height="20"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+  <form id="log-form">
+    <label for="log-target">What did you look at?</label>
+    <input id="log-target" autocomplete="off" required maxlength="80">
+    <label for="log-note">What did you notice?</label>
+    <textarea id="log-note" rows="4" maxlength="4000" placeholder="Colour, shape, anything next to it"></textarea>
+    <button type="submit" class="main">Write it down</button>
+    <p id="log-status" role="status"></p>
+  </form>
+  <ul id="log-list"></ul>
+  <button id="log-save">Save as a text file</button>
+  <small>Kept in this browser only. Nothing is sent anywhere.</small>
+</dialog>
 </main>
 
 <footer>

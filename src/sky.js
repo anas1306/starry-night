@@ -2,9 +2,14 @@
 // no app state: draw() takes everything it needs and paints one frame.
 
 import * as THREE from '../vendor/three.module.js';
-import { starColor } from './astro.js';
+import { Body, MakeTime, RotationAxis } from '../vendor/astronomy.js';
+import { applyMatrix, starColor } from './astro.js';
+import { domeGeometry, groundGeometry, mountGeometry, sceneryGeometry, tubeGeometry } from './field.js';
+import { drawMoonMap } from './moonmap.js';
+import { planetRadius, SMALLEST } from './planets.js';
 import { pixelScale } from './projection.js';
 import * as shader from './shaders.js';
+import { DOME, hill, TOOLS } from './walk.js';
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
@@ -124,6 +129,10 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
   };
   new THREE.TextureLoader().load(milkyWayUrl, bake);
 
+  const moonMap = new THREE.CanvasTexture(drawMoonMap());
+  moonMap.generateMipmaps = false;
+  moonMap.minFilter = THREE.LinearFilter;
+
   // One object per uniform, shared by every shader that names it.
   const u = Object.fromEntries(Object.entries({
     uView: new THREE.Matrix3(), uSky: new THREE.Matrix3(), uHalf: new THREE.Vector2(), uRed: 0,
@@ -131,6 +140,8 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
     uSun: new THREE.Vector3(), uMoon: new THREE.Vector3(), uDay: 0, uDusk: 0, uMilky: 0, uMoonGlow: 0, uMilkyMap: milky.texture,
     uSkyline: skyline(), uFar: new THREE.Vector3(), uNear: new THREE.Vector3(), uDeep: new THREE.Vector3(),
     uPixel: 0, uOpacity: 1, uLimit: 0, uTime: 0, uDpr: 1, uTwinkle: 1, uSize: 1, uStrength: 0, uBelow: 0, uTint: 1, uInk: new THREE.Vector3(0.56, 0.62, 0.86),
+    uEye: new THREE.Vector3(), uModel: new THREE.Matrix4(), uIsGround: 0, uLamp: new THREE.Vector3(), uLampOn: 1,
+    uMoonAxes: new THREE.Matrix3(), uMoonMap: moonMap,
   }).map(([k, value]) => [k, { value }]));
 
   const add = (Type, geometry, vertexShader, fragmentShader, options = {}, own = {}) => {
@@ -183,13 +194,47 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
     uSky: { value: new THREE.Matrix3().set(...IDENTITY) }, uTwinkle: { value: 0 }, uSize: planetSize,
   });
 
-  const disc = (isSun) => add(THREE.Points, points([0, 0, 0]), shader.discVertex, shader.discFragment, {}, {
+  const disc = (isSun) => add(THREE.Mesh, screen, shader.discVertex, shader.discFragment, {}, {
     uAt: { value: new THREE.Vector3() }, uRadius: { value: 1 }, uLight: { value: new THREE.Vector3(0, 0, 1) }, uIsSun: { value: isSun },
   });
   const sunDisc = disc(1), moonDisc = disc(0);
   const ground = add(THREE.Mesh, screen, shader.fullscreenVertex, shader.groundFragment);
 
-  let width = 1, height = 1;
+  // The field. Unlike the sky, near things must cover far ones, so these test depth.
+  const solid = { depthTest: true, depthWrite: true, side: THREE.DoubleSide }, field = [];
+  const stand = (geometry, own = {}) => {
+    const mesh = add(THREE.Mesh, geometry, shader.fieldVertex, shader.fieldFragment, solid, own);
+    field.push(mesh);
+    return mesh;
+  };
+  const moving = (geometry) => { const uModel = { value: new THREE.Matrix4() }; stand(geometry, { uModel }); return uModel.value; };
+  stand(groundGeometry(), { uIsGround: { value: 1 } });
+  stand(sceneryGeometry());
+  const dome = moving(domeGeometry()), tube = tubeGeometry();
+  const scopes = [[TOOLS.find((t) => t.id === 'scope'), 1, true], [TOOLS.find((t) => t.id === 'big'), 1.7, false]].map(([tool, size, legs]) => ({
+    at: new THREE.Vector3(tool.x, hill(tool.x, tool.z) + tool.y + (legs ? 0.1 : 0.15), tool.z), size, tube: moving(tube), mount: moving(mountGeometry(legs)),
+  }));
+  const lantern = TOOLS.find((t) => t.id === 'lantern');
+  u.uLamp.value.set(lantern.x, hill(lantern.x, lantern.z) + lantern.y - 0.04, lantern.z);
+  const bulb = new THREE.SphereGeometry(0.045, 12, 8);
+  bulb.translate(...u.uLamp.value.toArray());
+  bulb.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(bulb.attributes.position.count * 3).map((_, i) => [2, 1, 1][i % 3]), 3));
+  stand(bulb);
+
+  /** Stands you at `eye` and turns the telescopes and dome toward `aim`, a local direction. */
+  const placeField = ({ eye, aim, lamp }) => {
+    u.uEye.value.set(...eye);
+    u.uLampOn.value = lamp ? 1 : 0;
+    const yaw = Math.atan2(-aim[0], -aim[2]), pitch = Math.asin(aim[1]);
+    dome.makeRotationY(yaw).setPosition(DOME.x, hill(DOME.x, DOME.z) + DOME.wall, DOME.z);
+    for (const s of scopes) {
+      const grow = new THREE.Vector3(s.size, s.size, s.size);
+      s.tube.compose(s.at, new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')), grow);
+      s.mount.compose(s.at, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), grow);
+    }
+  };
+
+  let width = 1, height = 1, moonTime = NaN, moonOwn = null;
   return {
     resize(w, h, dpr) {
       width = w; height = h;
@@ -199,7 +244,7 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
     },
 
     /** Paints one frame. `naked` is the faintest star visible without zoom. */
-    draw({ skyMatrix: sky, view, matrix, bodies, limit, naked, show, seconds, twinkle, land, tune }) {
+    draw({ skyMatrix: sky, view, matrix, bodies, limit, naked, show, seconds, twinkle, land, tune, field: spot, date }) {
       const scale = pixelScale(view.fov, width, height);
       const [sun, moon] = bodies;
       u.uView.value.set(...matrix);
@@ -249,7 +294,7 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
       planetNames.forEach((name, i) => {
         const b = bodies.find((x) => x.name === name);
         at.setXYZ(i, ...b.dir);
-        mags.setX(i, b.mag);
+        mags.setX(i, planetRadius(b, scale) > SMALLEST ? 99 : b.mag); // close up, planets.js draws a disc instead
       });
       at.needsUpdate = mags.needsUpdate = true;
 
@@ -259,26 +304,48 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
       sunDisc.material.uniforms.uRadius.value = discRadius(sun) * 1.05;
       moonDisc.material.uniforms.uAt.value.set(...moon.dir);
       moonDisc.material.uniforms.uRadius.value = discRadius(moon);
-      moonDisc.material.uniforms.uLight.value.set(...moonLight(sun, moon, matrix));
+      const face = screenAxes(moon.dir, matrix);
+      moonDisc.material.uniforms.uLight.value.set(...moonLight(sun, moon, face));
+      if (!(Math.abs(date - moonTime) < 60000)) { moonOwn = moonAxes(date); moonTime = +date; }
+      u.uMoonAxes.value.set(...moonOwn.flatMap((axis) => face(applyMatrix(sky, axis))));
+
+      for (const mesh of field) mesh.visible = Boolean(spot) && land > 0;
+      if (spot) placeField(spot);
 
       renderer.render(scene, camera);
     },
   };
 }
 
-/** Which way sunlight falls on the Moon, in the Moon's own (right, up, toward us) frame on screen. */
-function moonLight(sun, moon, m) {
-  const V = (d, k = 1) => new THREE.Vector3(...d).multiplyScalar(k);
-  const toView = new THREE.Matrix3().set(...m);
-  const at = V(moon.dir).applyMatrix3(toView);
-  // Use real distances: the Sun is about 390 times farther than the Moon.
-  const light = V(sun.dir, sun.au).sub(V(moon.dir, moon.au)).applyMatrix3(toView).normalize();
-  // Screen "right" and "up" at the Moon: small steps across the projection.
+/** Turns local directions into (right, up, toward us) as they look on the screen around one point of the sky. */
+function screenAxes(dir, m) {
+  const toView = new THREE.Matrix3().set(...m), at = new THREE.Vector3(...dir).applyMatrix3(toView);
+  // Screen "right" and "up" there: small steps across the projection.
   const back = (x, y) => {
     const r2 = x * x + y * y;
     return new THREE.Vector3(4 * x, 4 * y, r2 - 4).divideScalar(r2 + 4);
   };
   const x = 2 * at.x / (1 - at.z), y = 2 * at.y / (1 - at.z), e = 1e-3;
   const right = back(x + e, y).sub(at).normalize(), up = back(x, y + e).sub(at).normalize();
-  return [light.dot(right), light.dot(up), -light.dot(at)];
+  return (local) => { const v = new THREE.Vector3(...local).applyMatrix3(toView); return [v.dot(right), v.dot(up), -v.dot(at)]; };
+}
+
+/** Which way sunlight falls on the Moon, seen from here. */
+function moonLight(sun, moon, face) {
+  // Use real distances: the Sun is about 390 times farther than the Moon.
+  const way = sun.dir.map((v, i) => v * sun.au - moon.dir[i] * moon.au), n = Math.hypot(...way);
+  return face(way.map((v) => v / n));
+}
+
+/**
+ * The Moon's own axes, in star axes: east, north, and the middle of its near
+ * side. It keeps one face to us but rocks a little, which is libration.
+ */
+function moonAxes(date) {
+  const time = MakeTime(date), { north, spin } = RotationAxis(Body.Moon, time);
+  const pole = new THREE.Vector3(north.x, north.y, north.z).normalize();
+  // Where the pole's own equator crosses the sky's equator, then round by the spin angle.
+  const node = new THREE.Vector3(0, 0, 1).cross(pole).normalize(), across = pole.clone().cross(node), a = spin * Math.PI / 180;
+  const middle = node.multiplyScalar(Math.cos(a)).add(across.multiplyScalar(Math.sin(a))), east = pole.clone().cross(middle);
+  return [east.toArray(), pole.toArray(), middle.toArray()];
 }

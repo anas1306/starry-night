@@ -1,7 +1,8 @@
 # Starry Night
 
 The real sky above any place and time, in the browser, with what is worth looking
-at tonight and what is coming up. The plan is one app that also says where on PEI to go tonight and what kind of star you are looking at.
+at tonight and what is coming up. You stand in a field you can walk around, with
+telescopes, binoculars and a logbook. The plan is one app that also says where on PEI to go tonight and what kind of star you are looking at.
 See [SPEC.md](SPEC.md) for the plan and
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) for a tour of the code.
 
@@ -13,6 +14,9 @@ On Windows, double-click **Start Starry Night.cmd**. Or, in a terminal:
 
     npm start     # then open http://localhost:5173
     npm test
+
+Walk with W, A, S and D, look by dragging, and press E to use what is in front of
+you. Or click a telescope, near or far, and you will walk to it.
 
 In VS Code, press F5 to start the server and open Chrome with breakpoints working.
 

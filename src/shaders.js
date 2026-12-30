@@ -130,6 +130,61 @@ export const groundFragment = COMMON + PIXEL_DIRECTION + /* glsl */ `
   }
 `;
 
+// The field you stand in. Its shapes are real 3D points in metres, bent onto the
+// screen by the same projection as the sky, so the two always line up.
+export const fieldVertex = COMMON + /* glsl */ `
+  uniform vec3 uEye;
+  uniform mat4 uModel;
+  uniform float uIsGround;
+  attribute vec3 aColor;
+  varying vec3 vColor, vNormal, vAt;
+  varying float vHidden, vFar;
+  // The same sum as hill() in walk.js.
+  float hill(vec2 p) { return 0.35 * sin(p.x * 0.07 + 1.0) + 0.3 * sin(p.y * 0.09 + 0.5) + 0.18 * sin((p.x + p.y) * 0.17); }
+  void main() {
+    vec3 at;
+    if (uIsGround > 0.5) { // position holds an angle and a distance from your feet
+      vec2 p = uEye.xz + vec2(cos(position.x), sin(position.x)) * position.y;
+      at = vec3(p.x, hill(p), p.y);
+      float e = 0.2;
+      vNormal = normalize(vec3(hill(p - vec2(e, 0.0)) - hill(p + vec2(e, 0.0)), 2.0 * e, hill(p - vec2(0.0, e)) - hill(p + vec2(0.0, e))));
+      vColor = vec3(0.20, 0.26, 0.17);
+    } else {
+      at = (uModel * vec4(position, 1.0)).xyz;
+      vNormal = mat3(uModel) * normal;
+      vColor = aColor;
+    }
+    vAt = at;
+    vFar = length(at - uEye);
+    gl_Position = place((at - uEye) / vFar);
+    vHidden = gl_Position.x > 8.0 ? 1.0 : 0.0;
+    gl_Position.z = clamp(log(vFar / 0.05) / log(6000.0), 0.0, 1.0) * 2.0 - 1.0; // near things cover far ones
+  }
+`;
+
+export const fieldFragment = COMMON + /* glsl */ `
+  uniform vec3 uEye, uHorizon, uNear, uSun, uMoon, uLamp;
+  uniform float uIsGround, uDay, uMoonGlow, uOpacity, uLampOn;
+  varying vec3 vColor, vNormal, vAt;
+  varying float vHidden, vFar;
+  void main() {
+    if (vHidden > 0.0) discard;
+    vec3 n = normalize(vNormal);
+    if (dot(n, uEye - vAt) < 0.0) n = -n;  // both sides of thin things are lit
+    vec3 c = vColor;
+    if (uIsGround > 0.5) c *= 0.75 + 0.35 * hash(floor(vAt.xz * 24.0)) * smoothstep(14.0, 1.0, vFar) + 0.2 * sin(vAt.x * 0.9) * sin(vAt.z * 0.7);
+    vec3 light = uHorizon * mix(2.4, 0.35, uDay) + 0.02 + 0.03 * n.y
+      + uDay * vec3(1.0, 0.96, 0.88) * (0.12 + 0.6 * max(dot(n, uSun), 0.0))
+      + uMoonGlow * vec3(0.62, 0.72, 1.0) * (0.10 + 0.34 * max(dot(n, uMoon), 0.0));
+    vec3 toLamp = uLamp - vAt;
+    float d2 = dot(toLamp, toLamp);
+    light += uLampOn * (1.0 - uDay) * vec3(1.0, 0.24, 0.10) * (0.12 + 0.6 * max(dot(n, normalize(toLamp)), 0.0)) / (0.35 + d2);
+    c *= light;
+    c = mix(c, uNear, uIsGround * smoothstep(25.0, 90.0, vFar)); // melts into the far shore
+    gl_FragColor = vec4(finish(c), uOpacity);
+  }
+`;
+
 export const starVertex = COMMON + /* glsl */ `
   uniform mat3 uSky;
   uniform float uLimit, uTime, uDpr, uTwinkle, uSize, uTint;
@@ -195,31 +250,32 @@ export const lineFragment = COMMON + /* glsl */ `
 // The Sun and Moon: real discs, lit from the right side.
 export const discVertex = COMMON + /* glsl */ `
   uniform vec3 uAt;
-  uniform float uRadius, uDpr;
+  uniform float uRadius, uPixel;
+  varying vec2 vPoint;  // -1.1 to 1.1 across the disc, y up
   void main() {
     gl_Position = place(uAt);
-    gl_PointSize = uRadius * 2.0 * uDpr * 1.1;
+    vPoint = position.xy * 1.1;
+    gl_Position.xy += vPoint * uRadius * uPixel / uHalf;
   }
 `;
 
 export const discFragment = COMMON + /* glsl */ `
   uniform vec3 uLight;   // direction to the Sun, in (right, up, toward us)
   uniform float uIsSun, uRadius, uDpr, uDusk;
+  uniform mat3 uMoonAxes;  // rows: the Moon's own east, north and Earth-facing axes, in (right, up, toward us)
+  uniform sampler2D uMoonMap;
+  varying vec2 vPoint;
   void main() {
-    vec2 p = (gl_PointCoord - 0.5) * 2.2;
-    p.y = -p.y;
+    vec2 p = vPoint;
     float r = length(p);
     float edge = 1.0 / (uRadius * uDpr);
     float inside = smoothstep(1.0 + edge, 1.0 - edge, r);
     if (inside <= 0.0) discard;
     vec3 normal = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
     float lit = smoothstep(-0.02, 0.10, dot(normal, uLight));
-    // Dark plains, placed roughly. This is a drawing, not a lunar map.
-    float seas = smoothstep(0.42, 0.18, length(p - vec2(-0.32, 0.30)))
-               + smoothstep(0.34, 0.14, length(p - vec2(0.22, 0.34)))
-               + smoothstep(0.30, 0.12, length(p - vec2(0.45, 0.08)))
-               + smoothstep(0.46, 0.16, length(p - vec2(-0.52, -0.05)));
-    vec3 moon = vec3(0.97, 0.95, 0.90) * (1.0 - 0.24 * min(seas, 1.0)) * (0.82 + 0.18 * normal.z);
+    vec3 own = uMoonAxes * normal;
+    vec2 uv = vec2(0.5 + atan(own.x, own.z) / 6.2831853, 0.5 + asin(clamp(own.y, -1.0, 1.0)) / 3.14159265);
+    vec3 moon = texture2D(uMoonMap, uv).rgb * vec3(1.18, 1.16, 1.12) * (0.82 + 0.18 * normal.z);
     vec3 dark = vec3(0.075, 0.085, 0.12);  // earthshine
     vec3 c = mix(mix(dark, moon, lit), vec3(1.0, 0.97, 0.86), uIsSun);
     // From dusk on, the unlit part is lost in the brighter sky.

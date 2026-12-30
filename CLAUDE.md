@@ -8,6 +8,6 @@
 - The owner must be able to explain every line. Prefer plain code over clever code,
   comment the why, and keep `docs/HOW-IT-WORKS.md` true.
 - No build step and no runtime dependencies beyond `vendor/`.
-- Maths and data code (`astro`, `projection`, `time`, `catalogue`) must not
+- Maths and data code (`astro`, `projection`, `time`, `catalogue`, `walk`, `logbook`) must not
   touch the page, so Node can test it.
 - Never show a made-up number. If the data lacks a value, say it is not measured.

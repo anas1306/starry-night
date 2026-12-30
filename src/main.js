@@ -9,14 +9,17 @@ import { follow, lagBehind } from './follow.js';
 import { bestForBody, bestForShower, compass, eventsFor, inFists, tonight } from './guide.js';
 import { createLabels } from './labels.js';
 import { lookUp } from './lookup.js';
+import { addEntry, asText, heading, readLog, removeEntry } from './logbook.js';
 import { createMeteors } from './meteors.js';
 import { drawNight, nextDark, sampleNight, sampleObject } from './night.js';
 import { buildSwitches, foldGuide, showCard, showGuide, showSwitches } from './panel.js';
+import { planetLook, planetRadius } from './planets.js';
 import { PLACES, parseAngle, zoneFor } from './places.js';
 import { clampView, pixelScale, project, unproject, viewMatrix } from './projection.js';
 import { createSky } from './sky.js';
 import { clock, day, fromLocalInput, noonsAround, toLocalInput, zoneName } from './time.js';
 import { DEFAULTS, TUNING, viewSettings } from './views.js';
+import { atHand, blocked, EYE, hill, pathTo, pointedAt, reachable, TOOLS, toward, walk } from './walk.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -33,6 +36,15 @@ const state = {
   lag: { az: 0, alt: 0 }, // while tracking: how far off the middle it still is
   spin: { az: 0, alt: 0 }, // drift left over from a drag
   selected: null,
+  at: { x: 0, z: 4 }, // where you stand in the field, in metres east and south
+  path: [],          // points you are walking to, after choosing a tool or a spot
+  then: null,        // the tool to use on arrival
+  height: EYE,       // of your eyes: lower in the chair
+  seated: false,
+  tool: null,        // the telescope or binoculars you are looking through
+  before: 75,        // how wide the view was before that
+  lamp: true,
+  aim: [0, 0.5, -0.866], // where the telescopes point
   note: null,        // why the selected thing is worth a look tonight
   show: { ...DEFAULTS }, // the switches in the View panel
   tune: { ...TUNING },   // the advanced sliders
@@ -120,7 +132,12 @@ function faceSomethingGood() {
   const best = ['Ori', 'UMa', 'Cyg', 'Sco', 'Cru', 'Leo']
     .map((id) => toAltAz(applyMatrix(skyNow, constellations.find((c) => c.id === id).dir)))
     .sort((a, b) => Math.abs(a.alt - 42) - Math.abs(b.alt - 42))[0];
-  if (best.alt > 5) state.view = clampView({ az: best.az, alt: Math.min(45, Math.max(24, best.alt - 6)), fov: 78 });
+  if (state.show.field && state.show.ground) {
+    // Look a little lower and stand back, so the telescope is in front of you.
+    if (best.alt > 5) state.view = clampView({ az: best.az, alt: 20, fov: 84 });
+    const a = (state.view.az - 14) * Math.PI / 180;
+    state.at = { x: -Math.sin(a) * 3.4, z: Math.cos(a) * 3.4 };
+  } else if (best.alt > 5) state.view = clampView({ az: best.az, alt: Math.min(45, Math.max(24, best.alt - 6)), fov: 78 });
 }
 
 // Selecting and describing ---------------------------------------------------
@@ -140,6 +157,7 @@ function select(object, { turn = false, note = '', fov } = {}) {
   track = null;
   stripKey = '';
   dirty = true;
+  if (state.tool) fov = eyepieceFor(state.tool, object); // stay at the telescope
   $('card').hidden = !object;
   if (!object) { setTracking(false); return; }
   refreshCard();
@@ -154,6 +172,7 @@ function select(object, { turn = false, note = '', fov } = {}) {
 function setTracking(on, fov = state.view.fov) {
   if (!on && state.tracking) state.goal = null; // it was only a zoom, from where we used to look
   state.tracking = on && Boolean(state.selected);
+  if (state.tracking) state.seated = state.seated && whereIs(state.selected)[1] > 0;
   $('track').setAttribute('aria-pressed', String(state.tracking));
   $('track').textContent = state.tracking ? 'Tracking' : 'Track it';
   if (!state.tracking) return;
@@ -193,7 +212,7 @@ function pick(px, py, touch) {
     // Inside the Sun's or Moon's disc counts as a direct hit.
     const d = Math.max(0, Math.hypot(p.x - px, p.y - py) - size);
     const score = d + mag * 2.5;
-    if (!p.behind && d < slack && score < bestScore) { best = object; bestScore = score; }
+    if (!p.behind && d < slack && score < bestScore && !hidden(dir)) { best = object; bestScore = score; }
   };
   if (state.show.planets) for (const b of bodies) if (b.name === 'Sun' || b.name === 'Moon' || b.mag < zoomedLimit()) consider(catalogue.find((o) => o.name === b.name), b.dir, b.mag - 3, discSize(b));
   if (state.show.deep) for (const o of deepSky) if (o.mag < zoomedLimit()) consider(o, applyMatrix(skyNow, o.dir), o.mag);
@@ -212,6 +231,14 @@ const spread = () => state.view.fov * Math.min(2, Math.max(0.6, 700 / Math.min(w
 
 /** Zooming in works like binoculars: it shows fainter stars. */
 const zoomedLimit = () => Math.min(8.2, shown + state.tune.faint + Math.max(-0.5, 1.5 * Math.log2(75 / spread())));
+
+/** Close up, planets show discs and Jupiter its moons. Worked out once a second of sky time. */
+let look = null, lookTime = NaN;
+function closeLook(date) {
+  if (state.view.fov > 4) return null;
+  if (!(Math.abs(state.time - lookTime) < 1000)) { look = planetLook(date, state.place); lookTime = state.time; }
+  return look;
+}
 
 /** Brings positions up to date with the state's time and place. */
 function update() {
@@ -254,6 +281,191 @@ function moveView(dt) {
     state.spin.az *= fade;
     state.spin.alt *= fade;
   }
+}
+
+// The field ------------------------------------------------------------------
+
+const keys = new Set();
+const inField = () => state.show.field && state.show.ground && !state.tool;
+const eye = () => ({ x: state.at.x, y: hill(state.at.x, state.at.z) + state.height, z: state.at.z });
+const slit = () => toAltAz(state.aim).az;
+/** Whether the observatory is between you and a direction. */
+const hidden = (dir) => inField() && blocked(eye(), dir, slit());
+
+function moveBody(dt) {
+  if (inField()) {
+    const on = (...names) => (names.some((k) => keys.has(k)) ? 1 : 0);
+    const steps = { forward: on('w') - on('s'), right: on('d') - on('a'), run: keys.has('shift') };
+    if (steps.forward || steps.right) {
+      state.path = [];
+      state.then = null;
+      state.seated = false;
+      state.at = walk(state.at, steps, state.view.az, dt);
+    } else if (state.path.length) {
+      const before = state.at;
+      ({ at: state.at, path: state.path } = walk.toward(state.at, state.path, dt));
+      if (state.path.length && Math.hypot(state.at.x - before.x, state.at.z - before.z) < dt * 0.2) state.path = []; // stuck
+      if (!state.path.length && state.then) {
+        const tool = state.then;
+        state.then = null;
+        if (reachable(state.at, tool)) use(tool);
+      }
+    }
+  }
+  state.height += ((state.seated ? 0.95 : EYE) - state.height) * (1 - Math.exp(-dt * 6));
+
+  // The telescopes swing toward what you selected, or follow your eye at the eyepiece.
+  const up = state.selected && whereIs(state.selected)[1] > 0;
+  const want = up ? whereIs(state.selected) : state.tool ? unproject(width / 2, height / 2, viewMatrix(state.view), state.view.fov, width, height) : null;
+  if (want && want[1] > -0.05) {
+    const k = calm.matches || state.tool ? 1 : 1 - Math.exp(-dt * 1.6), sum = state.aim.map((v, i) => v + (want[i] - v) * k), n = Math.hypot(...sum);
+    if (n > 0.01) state.aim = sum.map((v) => v / n);
+  }
+  const near = inField() && !state.path.length ? (state.seated ? 'Stand up' : atHand(state.at, state.view.az)?.use) : null;
+  const text = state.tool ? 'Step back' : near ?? '';
+  if ($('use').textContent !== text) $('use').textContent = text;
+}
+
+/** What E or the button does: the thing in front of you, or stop doing what you are doing. */
+function useNearest() {
+  if (state.tool) return lookThrough(null);
+  if (state.seated) { state.seated = false; return undefined; }
+  const tool = inField() && atHand(state.at, state.view.az);
+  return tool && use(tool);
+}
+
+function use(tool) {
+  if (tool.fov) lookThrough(tool);
+  else if (tool.id === 'lantern') { state.lamp = !state.lamp; dirty = true; }
+  else if (tool.id === 'log') openLog();
+  else if (tool.id === 'chair') {
+    state.seated = true;
+    state.at = { x: tool.x, z: tool.z };
+    setTracking(false);
+    state.goal = { az: 0, alt: 62, fov: 95 };
+  }
+}
+
+/** Planets are tiny, so a telescope gets a stronger eyepiece for them. */
+const eyepieceFor = (tool, o) => (tool.id !== 'binoculars' && o?.kind === 'body' && o.name !== 'Moon' && o.name !== 'Sun' ? tool.fov / 5 : tool.fov);
+
+/** Puts your eye to a telescope or binoculars, or takes it away again. */
+function lookThrough(tool) {
+  if (tool && !state.tool) state.before = state.view.fov;
+  const leaving = state.tool;
+  state.tool = tool;
+  dirty = true;
+  keys.clear();
+  $('eyepiece').hidden = !tool;
+  document.body.classList.toggle('close', Boolean(tool));
+  if (tool) {
+    const up = state.selected && whereIs(state.selected)[1] > 0;
+    // Binoculars go where you look. A telescope already points somewhere.
+    const from = tool.id === 'binoculars' ? state.view : toAltAz(state.aim);
+    if (up) setTracking(true, eyepieceFor(tool, state.selected));
+    else { setTracking(false); state.goal = { ...state.view, az: from.az, alt: from.alt, fov: tool.fov }; }
+    say(`${tool.name}: ${tool.about}. ${up ? '' : state.selected ? `${state.selected.name} is below the horizon. ` : 'Pick something, or drag to sweep the sky. '}Press E or Step back to leave.`);
+  } else if (leaving) {
+    if (state.tracking) setTracking(true, state.before); else state.goal = { ...state.view, alt: Math.min(state.view.alt, 60), fov: state.before };
+    say('');
+  }
+}
+
+/** From the card: walk to the telescope and look at what is selected. */
+function seeCloser() {
+  const nearest = TOOLS.filter((t) => t.id === 'scope' || t.id === 'big').sort((a, b) => Math.hypot(a.x - state.at.x, a.z - state.at.z) - Math.hypot(b.x - state.at.x, b.z - state.at.z))[0];
+  if (state.tool) return;
+  if (!inField() || reachable(state.at, nearest)) { lookThrough(nearest); return; }
+  state.seated = false;
+  state.path = pathTo(state.at, nearest);
+  state.then = nearest;
+  if (!state.tracking) setTracking(true);
+}
+
+function openLog() {
+  $('log').showModal();
+  showLog();
+  $('log-target').value = state.selected?.name ?? '';
+  ($('log-target').value ? $('log-note') : $('log-target')).focus();
+}
+
+function showLog(list = readLog(localStorage)) {
+  $('log-save').hidden = !list.length;
+  $('log-list').replaceChildren(...list.map((e, i) => {
+    const li = document.createElement('li'), name = document.createElement('strong'), when = document.createElement('small'), note = document.createElement('p'), tear = document.createElement('button');
+    name.textContent = e.target;
+    when.textContent = [heading(e), e.tool, e.where].filter(Boolean).join('. ');
+    note.textContent = e.note;
+    tear.textContent = 'Remove';
+    tear.onclick = () => { if (tear.textContent === 'Remove') tear.textContent = 'Really remove?'; else showLog(removeEntry(localStorage, i)); };
+    li.append(name, when, note, tear);
+    return li;
+  }));
+}
+
+function listenToField() {
+  $('use').onclick = () => { useNearest(); if (!$('log').open) $('sky').focus({ preventScroll: true }); };
+  $('note').onclick = openLog;
+  $('closer').onclick = seeCloser;
+  $('log-close').onclick = () => $('log').close();
+  $('log').onclose = () => $('sky').focus({ preventScroll: true });
+  $('log-form').onsubmit = (e) => {
+    e.preventDefault();
+    const target = $('log-target').value.trim(), same = state.selected?.name === target;
+    if (!target) return;
+    try {
+      showLog(addEntry(localStorage, {
+        target, note: $('log-note').value.trim(), time: state.time, place: state.place.name, zone: state.place.zone,
+        tool: state.tool?.name ?? 'Your eyes', where: same ? $('card-where').textContent : '',
+      }));
+      $('log-note').value = '';
+      $('log-status').textContent = 'Written down.';
+    } catch { $('log-status').textContent = 'This browser would not store it. Copy your note somewhere safe.'; }
+  };
+  $('log-save').onclick = () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([asText(readLog(localStorage))], { type: 'text/plain' }));
+    link.download = 'starry-night-logbook.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || $('log').open || e.target.closest?.('input:not([type=checkbox], [type=range]), select, textarea')) return;
+    const k = e.key.toLowerCase();
+    if ('wasd'.includes(k) || k === 'shift') keys.add(k);
+    if (k === 'e' && !e.repeat) { e.preventDefault(); useNearest(); }
+  });
+  addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear()); // a key let go in another window is never reported
+}
+
+/** A tap that is not on the sky: walk to a tool and use it, or walk to a spot on the ground. True if it was one. */
+function tapField(px, py) {
+  if (!inField()) return false;
+  const dir = unproject(px, py, matrix, state.view.fov, width, height), from = eye(), tool = pointedAt(from, dir);
+  if (tool) {
+    state.seated = false;
+    if (reachable(state.at, tool)) use(tool);
+    else { state.path = pathTo(state.at, tool); state.then = tool; }
+    return true;
+  }
+  if (dir[1] > -0.03 || !landSolid()) return false;
+  const far = Math.min(30, state.height / -dir[1] * Math.hypot(dir[0], dir[2])), flat = Math.hypot(dir[0], dir[2]) || 1;
+  state.seated = false;
+  state.then = null;
+  const spot = { x: state.at.x + dir[0] / flat * far, z: state.at.z + dir[2] / flat * far, size: 0 };
+  state.path = pathTo(state.at, spot).map((p) => ({ ...p, stop: p.stop && 0.25 }));
+  return true;
+}
+
+let hover = null; // where the mouse is, to name the tool under it
+function toolLabel() {
+  if (!inField() || !hover || pointers.size) return null;
+  const from = eye(), tool = pointedAt(from, unproject(hover.x, hover.y, matrix, state.view.fov, width, height));
+  $('sky').classList.toggle('usable', Boolean(tool));
+  if (!tool) return null;
+  const { dir, far } = toward(from, tool);
+  return { name: tool.name, dir, lift: 10 + Math.atan(tool.size / far) * pixelScale(state.view.fov, width, height) * 0.8 };
 }
 
 const showTime = () => { $('when').value = toLocalInput(new Date(state.time), state.place.zone); };
@@ -309,9 +521,10 @@ function frame(ms) {
 
   update();
   moveView(dt);
+  moveBody(dt);
   moveLand(dt);
   // With nothing moving but the twinkling, half as many frames look the same and halve the work.
-  const picture = [state.view.az, state.view.alt, state.view.fov, land.toFixed(3), state.live || state.time].join();
+  const picture = [state.view.az, state.view.alt, state.view.fov, land.toFixed(3), state.live || state.time, state.at.x, state.at.z, state.height.toFixed(3), state.aim.map((v) => v.toFixed(4)), hover?.x, hover?.y].join();
   const still = picture === drawn && !dirty && !flying && elapsed < 0.02;
   owed += dt;
   if (still && (skipped = !skipped)) return;
@@ -323,13 +536,14 @@ function frame(ms) {
   const active = SHOWERS.map((s) => ({ shower: s, rate: meteorsPerHour(s, date, toAltAz(applyMatrix(skyNow, s.dir)).alt, limit) })).filter((a) => a.rate >= 3 || (a.shower === selected && a.rate > 0));
   sky.draw({
     skyMatrix: skyNow, view, matrix, bodies, limit: deep, naked: shown, show, seconds: calm.matches ? 0 : ms / 1000, twinkle: show.twinkle && !calm.matches,
-    land: show.ground ? land : 0, tune: state.tune,
+    land: show.ground ? land : 0, tune: state.tune, date,
+    field: inField() ? { eye: Object.values(eye()), aim: state.aim, lamp: state.lamp } : null,
   });
   const falling = stepMeteors(owed, active);
   flying = falling.length;
   owed = 0;
   labels.draw({
-    view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: shown, spread: spread(), show, landSolid: landSolid(),
+    view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: shown, spread: spread(), show, landSolid: landSolid(), look: closeLook(date), hidden, tool: toolLabel(),
     selected: selected && { name: selected.name, now: whereIs(selected), reach: ringSize(selected), faint: selected.kind === 'online' || selected.name === 'Pluto' },
     radiants: show.meteors && !isBare() ? active.map((a) => a.shower) : [], smudges: !show.deep ? [] : deepSky.filter((o) => o.mag < deep - 0.5),
     meteors: falling,
@@ -398,7 +612,8 @@ function goToEvent(event) {
 function ringSize(o) {
   if (o.kind === 'constellation') return 26;
   const b = o.kind === 'body' && bodies.find((x) => x.name === o.name);
-  return Math.max(16, b ? discSize(b) + 9 : 0);
+  const planet = b ? planetRadius(b, pixelScale(state.view.fov, width, height)) * 2.5 : 0; // 2.5: outside Saturn's rings
+  return Math.max(16, b ? Math.max(discSize(b), planet) + 9 : 0);
 }
 
 function resize() {
@@ -427,11 +642,14 @@ function drag(dx, dy, dt) {
   }
 }
 
+/** Your eyes alone cannot zoom in far. The telescopes can. */
+const closest = () => (state.tool ? state.tool.fov / 8 : 3);
+
 /** Zooms while keeping whatever is under the cursor under the cursor. */
 function zoom(factor, px = width / 2, py = height / 2) {
   state.goal = null;
   const before = toAltAz(unproject(px, py, viewMatrix(state.view), state.view.fov, width, height));
-  state.view = clampView({ ...state.view, fov: state.view.fov * factor });
+  state.view = clampView({ ...state.view, fov: Math.max(closest(), state.view.fov * factor) });
   const after = toAltAz(unproject(px, py, viewMatrix(state.view), state.view.fov, width, height));
   if (state.tracking) return; // what we follow stays in the middle
   if (Math.abs(state.view.alt) > 75) return; // the shift is unstable close to the zenith
@@ -450,7 +668,9 @@ function listenToSky() {
     lastMove = e.timeStamp;
     closePanels();
   });
+  canvas.addEventListener('pointerleave', () => { hover = null; });
   canvas.addEventListener('pointermove', (e) => {
+    hover = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null;
     const p = pointers.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -471,7 +691,10 @@ function listenToSky() {
     if (!pointers.delete(e.pointerId)) return;
     pinch = 0;
     if (e.timeStamp - lastMove > 80) state.spin = { az: 0, alt: 0 }; // held still before letting go
-    if (e.type === 'pointerup' && travelled < 6) select(pick(e.clientX, e.clientY, e.pointerType === 'touch'));
+    if (e.type === 'pointerup' && travelled < 6) {
+      const star = pick(e.clientX, e.clientY, e.pointerType === 'touch');
+      if (!tapField(e.clientX, e.clientY)) select(star);
+    }
   };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
@@ -491,6 +714,7 @@ function listenToSky() {
     if (!moves[e.key] || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     moves[e.key]();
+    to.fov = Math.max(closest(), to.fov);
     state.goal = clampView(to);
   });
 }
@@ -683,9 +907,11 @@ function listenToView() {
     t: () => setTracking(!state.tracking), ' ': () => setPlaying(!state.playing),
   };
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && isBare()) setBare(false);
+    if ($('log').open) return; // the logbook closes itself
+    if (e.key === 'Escape' && state.tool) lookThrough(null);
+    else if (e.key === 'Escape' && isBare()) setBare(false);
     // Letters typed into a box are text, and Space on a button presses it.
-    const busy = e.key === ' ' ? 'input, select, button, summary, a, label' : 'input:not([type=checkbox], [type=range]), select';
+    const busy = e.key === ' ' ? 'input, select, textarea, button, summary, a, label' : 'input:not([type=checkbox], [type=range]), select, textarea';
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.(busy)) return;
     const action = shortcuts[e.key.toLowerCase()];
     if (action) { e.preventDefault(); action(); }
@@ -729,6 +955,7 @@ async function start() {
   listenToSearch();
   listenToSky();
   listenToView();
+  listenToField();
   showPlace();
   resize();
   new ResizeObserver(resize).observe($('stage'));

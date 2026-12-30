@@ -2,6 +2,7 @@
 // A name is skipped if it would touch one already drawn.
 
 import { applyMatrix } from './astro.js';
+import { drawPlanets } from './planets.js';
 import { direction, pixelScale, project } from './projection.js';
 
 const COMPASS = [['North', 0], ['North-east', 45], ['East', 90], ['South-east', 135], ['South', 180], ['South-west', 225], ['West', 270], ['North-west', 315]];
@@ -18,7 +19,7 @@ export function createLabels(canvas) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     },
 
-    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, landSolid, selected, radiants, meteors, smudges }) {
+    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, landSolid, selected, radiants, meteors, smudges, look, hidden = () => false, tool }) {
       ctx.clearRect(0, 0, width, height);
       const taken = [];
       const at = (dir) => project(dir, matrix, view.fov, width, height);
@@ -51,6 +52,9 @@ export function createLabels(canvas) {
         ctx.fillStyle = g;
         ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
       }
+
+      const nearby = look && show.planets ? drawPlanets(ctx, { bodies, look, pixel, at, red: show.red }) : [];
+      if (show.planetNames) for (const m of nearby) write(m.name, m.dir, { font: `400 15px ${SANS}`, fill: '#ffe2c4', dx: 7, dy: 16 });
 
       ctx.lineCap = 'round';
       for (const { path, age, bright } of meteors) {
@@ -105,13 +109,15 @@ export function createLabels(canvas) {
       }
 
       if (show.compass) for (const [name, az] of COMPASS) {
+        if (hidden(direction(az, 0))) continue;
         const main = az % 90 === 0;
         write(name, direction(az, 0), { font: `${main ? 700 : 400} ${main ? 18 : 15}px ${SANS}`, fill: main ? '#ece8f2' : '#a6acc6', dy: 24, align: 'center' });
       }
       for (const r of radiants) {
         if (r.name !== selected?.name) write(`${r.name} come from here`, applyMatrix(sky, r.dir), { font: `500 16px ${SANS}`, fill: '#ffb59a', align: 'center' });
       }
-      const above = (dir) => !landSolid || dir[1] > 0.02;
+      const above = (dir) => (!landSolid || dir[1] > 0.02) && !hidden(dir);
+      if (tool) write(tool.name, tool.dir, { font: `700 17px ${SANS}`, fill: '#ffb59a', dy: -tool.lift, align: 'center', force: true });
       if (show.planetNames && show.planets) for (const b of bodies) {
         const bright = b.mag < limit || b.name === 'Moon';
         if (b.name !== selected?.name && bright && above(b.dir)) write(show.numbers ? `${b.name} ${b.mag.toFixed(1)}` : b.name, b.dir, { font: `700 16px ${SANS}`, fill: '#ffe2c4', dx: 13, dy: 5 });

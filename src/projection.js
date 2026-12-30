@@ -8,7 +8,7 @@
 // keeps shapes true, so constellations look the same anywhere on screen.
 
 const RAD = Math.PI / 180;
-export const MIN_FOV = 3, MAX_FOV = 150;
+export const MIN_FOV = 0.05, MAX_FOV = 150;
 
 export function clampView({ az, alt, fov }) {
   return {

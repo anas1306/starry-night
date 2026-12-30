@@ -82,6 +82,11 @@ matrix inversion.
 | `src/details.js` | Every fact the card shows, and the sums behind the estimates. |
 | `src/follow.js` | Keeps the view on something that moves. Twenty lines, worth reading first. |
 | `src/views.js` | The list of switches and named views. Plain data: add your own view here. |
+| `src/walk.js` | The field: where the tools stand, what stops you, how you walk to things. |
+| `src/field.js` | The shapes in the field, built from triangles. |
+| `src/planets.js` | Planets close up: discs, rings, phases and moons. |
+| `src/moonmap.js` | Paints the Moon's face from the true positions of its seas and craters. |
+| `src/logbook.js` | Reads and keeps your notes. |
 | `src/time.js` | Time zones. |
 | `src/places.js` | The place list, and reading typed coordinates. |
 | `tools/build_data.py` | Turns the public source files into `data/`. |
@@ -93,7 +98,8 @@ matrix inversion.
 1. Work out the time: the real clock, a fast clock, or a chosen moment.
 2. `update()`: planet positions (only if a second has passed on the sky's
    clock), then the sky's matrix.
-3. `moveView()`: follow the selected thing, or drift after a drag. If nothing
+3. `moveBody()`: take a step if a key is down or you are walking to something,
+   and turn the telescopes. Then `moveView()`: follow the selected thing, or drift after a drag. If nothing
    moved, every second frame stops here to save work.
 4. `sky.draw()`: one pass for the background, then lines, stars, planets, the
    Sun and Moon, and the ground on top, which hides what is below the horizon.
@@ -109,6 +115,30 @@ and shrinks that to zero, so the star ends up exactly centred, not trailing.
 **What happens when a star sets while you follow it?** `moveLand()` fades the
 ground to glass. The shaders treat the sky below as a mirror of the sky above
 (`height()` in `shaders.js`), so it is drawn and dimmed the same way.
+
+**How does walking work?** `state.at` is where you stand, in metres. `walk()`
+adds a step in the direction you face, and `settle()` pushes you back out of
+anything solid. It pushes straight out, so what is left of the step slides you
+along the wall. Nothing about the sky changes: stars are so far away that a few
+metres make no difference. Only the field is drawn from where you stand.
+
+**How do you get to a telescope by clicking it?** `pointedAt()` finds the tool
+under the mouse. `pathTo()` lists points to walk through, which matters only for
+the observatory, because you must use its door. `walk.toward()` takes one step
+and leans sideways around anything in the way.
+
+**How does the dome hide stars?** The graphics card does it for the picture: the
+dome is drawn over the sky, with the slit left out. Names are drawn separately,
+so `blocked()` works out whether a line from your eye hits the wall or the dome.
+
+**What does the telescope do?** It narrows the view, from about 75 degrees to
+about one, and draws a round edge. `planets.js` then draws each planet at the
+size it really has from Earth that night, so Jupiter swells and shrinks over a
+year.
+
+**Where are my notes?** In this browser's own storage, under
+`starry-night-log`. Clearing the browser's data deletes them, so there is a
+button to save them as a text file.
 
 **How do you know how big a star is?** We do not see it; we work it out. Its
 brightness and distance give its light output. Its colour gives its temperature,
@@ -163,9 +193,11 @@ magnitudes is exactly 100 times. The dark-sky limit for an eye is about 6.5.
 where you stand on Earth shifts it by up to a degree. See `bodiesAt()`.
 
 **Which parts are not real?** Meteors are placed at random, and sped up when you
-select a shower. The skyline and trees are invented, the Moon's
-dark patches are a rough sketch, and the fine texture in the Milky Way is noise
-laid over a real outline. Below a certain size the Sun and Moon are drawn larger
+select a shower. The field, the observatory, the skyline and the trees are
+invented. The Moon's seas and named craters are in the right places at the right
+sizes, but painted by us, and its small craters are made up. Jupiter's stripes
+are drawn at typical latitudes and the Red Spot is not shown. The fine texture in
+the Milky Way is noise laid over a real outline. Below a certain size the Sun and Moon are drawn larger
 than life so you can find them.
 
 **What are its limits?** Dates from 1900 to 2100. It ignores the bending of
@@ -179,6 +211,7 @@ legal one by an hour or two (`zoneFor()` in `places.js`).
 - `PALETTE` in `sky.js`: the colour of the sky at each Sun height.
 - `radius` in `starVertex` in `shaders.js`: how big stars look.
 - `VIEWS` in `views.js`: add a named view of your own. The button appears by itself.
+- `TOOLS` in `walk.js`: move the chair, or make the telescope stronger (`fov`).
 - `PLACES` in `places.js`: add your home town.
 - Break `skyMatrix()` on purpose (swap two signs) and run `npm test` to see
   what the tests catch.
