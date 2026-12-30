@@ -1,8 +1,8 @@
 # Starry Night: spec
 
 Status on 30 December 2026: slices 1 to 1d are built and live. No new features
-until the code is tidied and understood (section 8). Requirements marked
-(proposed) are suggestions.
+until the code is tidied and understood (section 8). Anything marked
+(proposed) was Claude's choice and is waiting for the owner's yes, even if it is built.
 
 ## 1. Goal
 
@@ -203,7 +203,8 @@ Slice 1d
 
 ## 8. Before anything new
 
-1. Every change reaches `main` through a pull request with passing tests.
+1. Every change reaches `main` through a pull request with passing tests
+   and a fresh review against this spec.
 2. `src/main.js` is split into small modules, one pull request each, with no
    change in what the app does. Each part gets a test before it moves.
 3. The owner can explain each part before the next one starts.

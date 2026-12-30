@@ -38,7 +38,7 @@ test('R19: planet, Moon and season dates agree with JPL DE421', () => {
   near(at('New Moon'), '2027-01-07T20:24:00Z', 0.1);
   near(at('Full Moon'), '2027-01-22T12:17:00Z', 0.1);
   near(at('Spring equinox'), '2027-03-20T20:25:00Z', 0.1);
-  near(at('Venus and Mars close together'), '2027-11-25T00:00:00Z', 36);
+  near(at('Venus and Mars close together'), '2027-11-25T00:00:00Z', 24);
   assert.ok(!list.some((e) => e.title === 'Mercury and Venus close together'), 'lost in the Sun, so not listed');
 });
 
