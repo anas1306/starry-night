@@ -2,7 +2,7 @@
 
 Status on 30 December 2026: slices 1 to 1d are built and live. No new features
 until the code is tidied and understood (section 8). Anything marked
-(proposed) was Claude's choice and is waiting for the owner's yes, even if it is built.
+(proposed) is a suggestion waiting for the owner's yes, even if it is built.
 
 ## 1. Goal
 
