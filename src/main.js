@@ -3,8 +3,8 @@
 
 import { applyMatrix, bodiesAt, isUp, limitingMagnitude, moonPhase, riseSet, skyMatrix, temperature, toAltAz } from './astro.js';
 import { buildCatalogue, readStars, search } from './catalogue.js';
-import { eventsBetween, meteorsPerHour, nearestPeak, SHOWERS } from './events.js';
-import { aboutSight, bestForBody, bestForShower, compass, howToSee, inFists, noteFor, tonight } from './guide.js';
+import { meteorsPerHour, nearestPeak, SHOWERS } from './events.js';
+import { aboutSight, bestForBody, bestForShower, compass, eventsFor, howToSee, inFists, noteFor, tonight } from './guide.js';
 import { createLabels } from './labels.js';
 import { lookUp } from './lookup.js';
 import { createMeteors } from './meteors.js';
@@ -28,7 +28,7 @@ const state = {
   goal: null,        // a view we are turning toward
   spin: { az: 0, alt: 0 }, // drift left over from a drag
   selected: null,
-  note: '',          // why the selected thing is worth a look tonight
+  note: null,        // why the selected thing is worth a look tonight
   show: { lines: true, names: true, milky: true, ground: true, red: false },
 };
 
@@ -118,6 +118,9 @@ function faceSomethingGood() {
 
 // Selecting and describing ---------------------------------------------------
 
+/** Names one night at one place. */
+const nightId = () => `${+noonsAround(new Date(state.time), state.place.zone)[0]} ${state.place.lat} ${state.place.lon} ${state.place.zone}`;
+
 /** Where an object is right now, as a local direction. */
 function whereIs(o) {
   return o.kind === 'body' ? bodies.find((b) => b.name === o.name).dir : applyMatrix(skyNow, o.dir);
@@ -125,7 +128,8 @@ function whereIs(o) {
 
 function select(object, { turn = false, note = '', fov } = {}) {
   state.selected = object;
-  state.note = note;
+  // Advice such as "tonight is the peak" is only true for the night it was written for.
+  state.note = { text: note, night: nightId() };
   track = null;
   stripKey = '';
   $('card').hidden = !object;
@@ -146,7 +150,7 @@ const DARK_SKY = 6.5; // the faintest star an eye can see far from town, with no
 
 function describe(o, date) {
   const facts = [];
-  let kind = '', about = state.note;
+  let kind = '', about = state.note?.night === nightId() ? state.note.text : '';
   if (o.kind === 'body') {
     const b = bodies.find((x) => x.name === o.name);
     kind = { Sun: 'Our star', Moon: 'Our moon' }[o.name] ?? (o.name === 'Pluto' ? 'Dwarf planet' : 'Planet');
@@ -182,7 +186,10 @@ function describe(o, date) {
     kind = o.english === o.name ? 'Constellation' : `Constellation, “${o.english}”`;
   }
   const mag = o.kind === 'body' ? bodies.find((x) => x.name === o.name).mag : o.mag;
-  if (typeof mag === 'number' && o.name !== 'Sun' && o.name !== 'Moon') facts.push(['To see it', howToSee(mag, DARK_SKY)]);
+  facts.push(['To see it', o.name === 'Sun' ? 'Only with eclipse glasses'
+    : o.kind === 'shower' || o.kind === 'constellation' ? 'Your eyes alone'
+      : typeof mag === 'number' ? howToSee(mag, DARK_SKY, o.size) : 'Unknown: its brightness is not listed']);
+  if (o.name === 'Sun') about ||= 'Never look at the Sun directly, and never through binoculars or a telescope.';
   return { kind, facts, about };
 }
 
@@ -211,7 +218,7 @@ function refreshCard() {
     : always === 'down' ? `Below the horizon in the ${compass(az)}`
       : `Below the horizon. Rises ${rise ? when(rise) : 'later than tomorrow'}`;
   $('card-about').textContent = about;
-  $('card-source').textContent = o.kind === 'shower' ? 'Meteors are sped up here so you can see the pattern.' : o.source ? `Details from ${o.source}.` : '';
+  $('card-source').textContent = o.kind === 'shower' ? (alt > 0 && !calm.matches ? 'Meteors are sped up here so you can see the pattern.' : '') : o.source ? `Details from ${o.source}.` : '';
   $('card-facts').replaceChildren(...facts.map(([k, v]) => {
     const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = k;
@@ -282,7 +289,7 @@ function moveView(dt) {
 const showTime = () => { $('when').value = toLocalInput(new Date(state.time), state.place.zone); };
 
 function drawStrip(date) {
-  const key = `${+noonsAround(date, state.place.zone)[0]} ${state.place.lat} ${state.place.lon} ${state.place.zone}`;
+  const key = nightId();
   if (key !== nightKey) { night = sampleNight(date, state.place); nightKey = key; track = null; }
   if (state.selected && !track) track = sampleObject(state.selected, night, state.place);
   // Redraw only when something on the strip changed.
@@ -353,11 +360,12 @@ function drawGuide() {
   if (nightKey === guideKey || state.playing) return;
   guideKey = nightKey;
   const { place } = state, now = Date.now();
-  const events = eventsBetween(night.start, new Date(+night.start + 92 * 86400000), place)
+  const advice = tonight(night, place, catalogue);
+  const events = eventsFor(night.start, new Date(+night.start + 92 * 86400000), place)
     .map((event) => ({ event, night: noonsAround(event.time, place.zone)[0] }))
-    .filter((e) => e.event.kind !== 'shower' || +e.night !== +night.start); // tonight's shower leads the list above
+    .filter((e) => +e.night !== +night.start || !advice.items.some((i) => i.object === e.event.shower)); // already in the list above
   showGuide({
-    night, place, events, advice: tonight(night, place, catalogue), isTonight: now >= night.start && now < night.end,
+    night, place, events, advice, isTonight: now >= night.start && now < night.end,
     onSight: (item) => goTo(item.time, catalogue.find((o) => o.kind === item.object.kind && o.name === item.object.name) ?? item.object, item.about, item.fov),
     onEvent: goToEvent,
   });
@@ -367,6 +375,7 @@ function goTo(time, object, note, fov) {
   setPlaying(false);
   setTime(+time);
   select(object, { turn: true, note, fov });
+  $('card').focus({ preventScroll: true });
 }
 
 function goToEvent(event) {
@@ -385,6 +394,7 @@ function goToEvent(event) {
     select(null);
     setTime(+(nextDark(itsNight.start, place) ?? event.time));
     say(`${event.title}. ${event.about}`);
+    $('guide-fold').focus({ preventScroll: true });
   }
 }
 
@@ -522,19 +532,22 @@ function listenToTime() {
 
 function listenToSearch() {
   const box = $('search'), list = $('results');
-  let found = [], active = 0, status = '';
+  let found = [], active = 0, status = '', asking = 0;
   // Not in the built-in list, so ask Wikidata. Only when asked to: this sends the name out.
   const online = async () => {
     const asked = box.value;
+    const mine = ++asking;
     status = 'Looking online…';
     render();
+    $('announce').textContent = status;
     const { object, problem } = await lookUp(asked);
-    if (box.value !== asked) return; // they typed something else meanwhile
+    if (mine !== asking) return; // they typed something else, or moved on
     if (object) { choose(object); return; }
     status = problem === 'offline' ? 'Could not reach the online database. The built-in list still works.' : 'Nothing by that name with a place in the sky. Check the spelling.';
     render();
+    $('announce').textContent = status;
   };
-  const close = () => { list.hidden = true; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
+  const close = () => { asking++; list.hidden = true; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
   const choose = (o) => { select(o, { turn: true }); box.value = ''; close(); $('sky').focus({ preventScroll: true }); };
   const render = () => {
     const items = found.map((o, i) => {
@@ -547,11 +560,13 @@ function listenToSearch() {
       li.onpointerdown = (e) => { e.preventDefault(); choose(o); };
       return li;
     });
-    if (!found.length) {
+    // Offer the online search unless the list has exactly what was typed.
+    const exact = found[0]?.keys.includes(box.value.trim().toLowerCase());
+    if (!exact) {
       const li = document.createElement('li');
       li.setAttribute('role', 'option');
-      li.setAttribute('aria-selected', 'true');
-      li.id = 'result-0';
+      li.setAttribute('aria-selected', active === found.length);
+      li.id = `result-${found.length}`;
       li.textContent = status || `Look up “${box.value.trim()}” online`;
       if (!status) li.onpointerdown = (e) => { e.preventDefault(); online(); };
       items.push(li);
@@ -561,15 +576,19 @@ function listenToSearch() {
     box.setAttribute('aria-expanded', String(!list.hidden));
     box.setAttribute('aria-activedescendant', `result-${active}`);
   };
-  box.addEventListener('input', () => { found = search(catalogue, box.value, 6); active = 0; status = ''; render(); });
+  box.addEventListener('input', () => { found = search(catalogue, box.value, 6); active = 0; status = ''; asking++; render(); });
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { box.value = ''; close(); return; }
     if (list.hidden) return;
-    if (!found.length) { if (e.key === 'Enter' && !status) { e.preventDefault(); online(); } return; }
-    if (e.key === 'Enter') { e.preventDefault(); choose(found[active]); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (found[active]) choose(found[active]);
+      else if (!status) online();
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length;
+      const n = list.children.length;
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
       render();
     }
   });

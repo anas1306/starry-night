@@ -2,7 +2,8 @@
 // tonight() is a pure function: same night and place in, same advice out.
 
 import { applyMatrix, bodiesAt, limitingMagnitude, skyMatrix, toAltAz } from './astro.js';
-import { meteorsPerHour, nearestPeak, SHOWERS } from './events.js';
+import { eventsBetween, meteorsPerHour, nearestPeak, SHOWERS } from './events.js';
+import { sampleNight } from './night.js';
 import { clock } from './time.js';
 
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -17,7 +18,9 @@ export function inFists(alt) {
 }
 
 /** What it takes to see something this faint, under tonight's sky. */
-export function howToSee(mag, faintest) {
+export function howToSee(mag, faintest, size = 0) {
+  // A glow spread over a wide patch is harder to see than the same light in one point.
+  if (size > 10) mag += 2 * Math.log10(size / 10);
   if (mag < faintest - 0.3) return 'Your eyes alone';
   if (mag < 6) return 'Binoculars, or eyes under a darker sky';
   if (mag < 9) return 'Binoculars';
@@ -78,10 +81,12 @@ function showerItems(night, place, hours) {
     if (!b || b.score < 4 || b.alt < 9) return [];
     const peak = nearestPeak(s, b.time), tonight = peak >= night.start && peak < night.end;
     const rate = roughly(b.score);
+    const at = clock(peak, place.zone), dark = hours.some((h) => Math.abs(h.time - peak) < 1800000);
+    const when = !tonight ? '' : dark ? `Tonight is the peak, at ${at}. ` : `This is the best night. The exact peak, ${at}, is in daylight. `;
     return [{
       title: `${s.single} meteor shower`, object: s, time: b.time, alt: b.alt, az: b.az, fov: 110,
       rank: tonight ? 100 : 40 + b.score, // a shower's peak night leads the list
-      about: `${tonight ? `Tonight is the peak, at ${clock(peak, place.zone)}. ` : ''}Expect about ${rate} meteors an hour from a dark place. They can appear anywhere, so lie back and take in as much sky as you can. Give your eyes 20 minutes without a phone.`,
+      about: `${when}Expect about ${rate} meteors an hour from a dark place. They can appear anywhere, so lie back and take in as much sky as you can. Give your eyes 20 minutes without a phone.`,
     }];
   });
 }
@@ -116,6 +121,15 @@ export function bestForBody(name, night, place) {
   return best(darkHours(night, place), body(name), (p) => (p.alt > 5 ? p.alt : 0));
 }
 
+/** Events worth telling someone about: planets only if they can be seen from here that night. */
+export function eventsFor(start, end, place) {
+  return eventsBetween(start, end, place).filter((e) => {
+    if (e.kind !== 'planet' && e.kind !== 'pair' && e.title !== 'Full Moon') return true;
+    const night = sampleNight(e.time, place);
+    return [e.target, e.also].filter(Boolean).every((name) => bestForBody(name, night, place));
+  });
+}
+
 export const aboutSight = (o, place) => (place.lat < 0 && o.south) || o.about;
 
 function moonItem(hours) {
@@ -131,10 +145,15 @@ function summarise(night, place, hours) {
   if (!hours.length) return 'It does not get dark enough for stars on this night. Pick another date, or a place closer to the equator.';
   const darkest = Math.max(...hours.map((h) => h.faintest));
   if (darkest < 4) return 'The sky stays bright all night, so only the brightest stars and planets show.';
+  const fully = night.sun.some((a) => a < -18);
   const span = night.dark && night.dawn && night.dark < night.dawn ? `Fully dark from ${at(night.dark)} to ${at(night.dawn)}.`
     : night.sun.every((a) => a < -18) ? 'Dark right around the clock.' : 'It never gets fully dark on this night, but the bright stars show.';
   const moonUp = hours.filter((h) => h.bodies[1].alt > 0 && h.bodies[1].lit > 0.25);
-  if (!moonUp.length) return `${span} No moonlight, so faint stars show well.`;
+  if (!moonUp.length) {
+    if (!fully) return span;
+    const crescent = hours.some((h) => h.bodies[1].alt > 0 && h.bodies[1].lit > 0.03);
+    return `${span} ${crescent ? 'The Moon is only a crescent' : 'No moonlight'}, so faint stars show well.`;
+  }
   if (moonUp.length > hours.length * 0.85) return `${span} The Moon is up nearly all night and hides fainter stars.`;
   const rising = moonUp[0] !== hours[0];
   // Find the crossing on the finer samples the strip already has.

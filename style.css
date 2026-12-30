@@ -88,6 +88,7 @@ input[type="checkbox"] { min-height: 0; width: 20px; height: 20px; margin: 0; ac
   background: var(--plate); border-radius: 6px;
 }
 #close { position: absolute; top: 6px; right: 6px; padding: 0 12px; }
+#card:focus { outline: none; }
 #card h2 { margin: 0 40px 0 0; font: 500 30px/1.1 Alegreya, Georgia, serif; }
 #card p { margin: 4px 0 0; color: var(--quiet); }
 #card #card-where { margin-top: 12px; color: var(--dusk); font-weight: 500; }

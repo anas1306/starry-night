@@ -25,8 +25,9 @@ export function positionInName(text) {
   if (!m) return null;
   const read = (digits, fraction = '') => {
     // After hours and minutes come seconds; extra digits are its decimals.
+    if (digits.length === 4) return [Number(digits.slice(0, 2)), Number(digits.slice(2, 4) + fraction), 0]; // 0534.5 is minutes
     const seconds = digits.slice(4, 6), rest = digits.slice(6);
-    return [Number(digits.slice(0, 2)), Number(digits.slice(2, 4)), Number(`${seconds || 0}${rest ? `.${rest}` : fraction}`)];
+    return [Number(digits.slice(0, 2)), Number(digits.slice(2, 4)), Number(`${seconds}${rest ? `.${rest}` : fraction}`)];
   };
   const [h, hm, hs] = read(m[1], m[2]), [d, dm, ds] = read(m[4], m[5]);
   if (h > 23 || d > 90 || [hm, hs, dm, ds].some((v) => v >= 60)) return null;
@@ -66,7 +67,9 @@ export async function lookUp(name, get = fetch) {
   const ask = async (query) => {
     const answer = await get(API + new URLSearchParams(query), { signal: AbortSignal.timeout(10000) });
     if (!answer.ok) throw new Error(`Wikidata answered ${answer.status}`);
-    return answer.json();
+    const data = await answer.json();
+    if (data.error) throw new Error(`Wikidata: ${data.error.code}`); // it reports trouble with a normal status
+    return data;
   };
   try {
     const { search } = await ask({ action: 'wbsearchentities', type: 'item', limit: 5, language: 'en', uselang: 'en', search: name.trim() });

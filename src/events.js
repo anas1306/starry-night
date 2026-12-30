@@ -83,23 +83,38 @@ function moons(start, end) {
   return out;
 }
 
+/** The moment closest to an eclipse's peak when it is above the horizon, or null. Eclipses often begin or end below it. */
+function nearestUp(name, peak, before, after, place) {
+  for (let m = 0; m < Math.max(before, after); m += 5) {
+    for (const shift of [m, -m]) {
+      const time = new Date(+peak + shift * 60000);
+      if (shift < after && -shift < before && altitudeOf(name, time, place) > 1) return time;
+    }
+  }
+  return null;
+}
+
 function eclipses(start, end, place) {
   const out = [], observer = new Observer(place.lat, place.lon, 0);
   for (const e of repeat(SearchLunarEclipse(start), (x) => NextLunarEclipse(x.peak), (x) => x.peak.date, end)) {
     // The faintest kind, penumbral, looks like an ordinary full Moon.
-    if (e.kind === 'penumbral' || altitudeOf('Moon', e.peak.date, place) < 0) continue;
+    const minutes = e.sd_partial; // from the first bite to the peak
+    const time = e.kind !== 'penumbral' && nearestUp('Moon', e.peak.date, minutes, minutes, place);
+    if (!time) continue;
     const total = e.kind === 'total';
     out.push({
-      kind: 'lunar', title: `${total ? 'Total' : 'Partial'} eclipse of the Moon`, time: e.peak.date, target: 'Moon',
+      kind: 'lunar', title: `${total ? 'Total' : 'Partial'} eclipse of the Moon`, time, target: 'Moon',
       about: total ? 'The Moon passes through the Earth’s shadow and turns copper red. Safe to watch with your eyes.' : 'The Earth’s shadow takes a bite out of the Moon. Safe to watch with your eyes.',
     });
   }
   for (const e of repeat(SearchLocalSolarEclipse(start, observer), (x) => NextLocalSolarEclipse(x.peak.time, observer), (x) => x.peak.time.date, end)) {
-    if (e.peak.altitude < 0) continue;
+    const peak = e.peak.time.date, before = (peak - e.partial_begin.time.date) / 60000, after = (e.partial_end.time.date - peak) / 60000;
+    const time = nearestUp('Sun', peak, before, after, place);
+    if (!time) continue;
     const kind = e.kind[0].toUpperCase() + e.kind.slice(1);
     out.push({
-      kind: 'solar', title: `${kind} eclipse of the Sun`, time: e.peak.time.date, target: 'Sun',
-      about: `The Moon covers ${Math.round(e.obscuration * 100)}% of the Sun from here. Never look at the Sun without proper eclipse glasses.`,
+      kind: 'solar', title: `${kind} eclipse of the Sun`, time, target: 'Sun',
+      about: `The Moon covers ${+time === +peak ? '' : 'up to '}${Math.round(e.obscuration * 100)}% of the Sun${+time === +peak ? ' from here' : ', but the deepest part is below the horizon from here'}. Never look at the Sun without proper eclipse glasses.`,
     });
   }
   return out;
@@ -154,7 +169,7 @@ function pairings(start, end) {
     for (let k = 1; k < days.length - 1; k++) {
       const closest = apart[k] < 2 && apart[k] <= apart[k - 1] && apart[k] < apart[k + 1];
       if (!closest || AngleBetween(days[k].at[a], days[k].at.Sun) < 15) continue;
-      out.push({ kind: 'pair', title: `${a} and ${b} close together`, time: new Date(days[k].t), target: b, about: `Two planets about ${apart[k].toFixed(1)}° apart. A finger held at arm’s length is about 1° wide.` });
+      out.push({ kind: 'pair', title: `${a} and ${b} close together`, time: new Date(days[k].t), target: b, also: a, about: `Two planets about ${apart[k].toFixed(1)}° apart. A finger held at arm’s length is about 1° wide.` });
     }
   }));
   return out;

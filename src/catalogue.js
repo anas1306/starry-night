@@ -49,11 +49,13 @@ export function buildCatalogue(stars, names, constellations, messier = []) {
     list.push({ ...s, kind: 'sight', order, keys: [plain(s.name), ...(s.other ?? [])], dir: [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)] });
   });
   for (const [id, common, other, type, mag, size, ra, dec] of messier) {
-    if (id === 'M45' || id === 'M31') continue; // the Pleiades and Andromeda are already sights
+    const keys = [plain(id), plain(id.replace('M', 'messier ')), plain(common), plain(other)].filter(Boolean);
+    const sight = list.find((o) => o.kind === 'sight' && o.messier === id);
+    if (sight) { sight.keys.push(...keys); continue; } // the Pleiades and Andromeda are already sights
     const a = ra * Math.PI / 180, d = dec * Math.PI / 180;
     list.push({
       kind: 'deep', name: common || id, id, type, mag, size,
-      keys: [plain(id), plain(id.replace('M', 'messier ')), plain(common), plain(other)].filter(Boolean),
+      keys,
       dir: [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)],
     });
   }
