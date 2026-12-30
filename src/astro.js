@@ -32,7 +32,7 @@ export function skyMatrix(date, place) {
     const h = RotateVector(rotation, new Vector(...axis, time));
     m[col] = -h.y;
     m[col + 3] = h.z;
-    m[col + 6] = h.x;
+    m[col + 6] = -h.x;
   }
   return m;
 }
