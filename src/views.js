@@ -22,7 +22,7 @@ const SKY = ['planets', 'milky', 'deep', 'meteors', 'twinkle', 'daylight', 'grou
 /** `on` lists the switches a view turns on. Everything else goes off, except red light. */
 export const VIEWS = [
   { name: 'Stargazer', about: 'The sky with names and figures', on: [...SKY, 'starNames', 'planetNames', 'figureNames', 'compass', 'lines'] },
-  { name: 'Cinematic', about: 'No words and no controls', on: SKY, bare: true },
+  { name: 'Cinematic', about: 'No controls, and no words until you pick something', on: SKY, bare: true },
   { name: 'Physicist', about: 'Grids, numbers and types, through the ground', on: ['planets', 'milky', 'deep', 'starNames', 'planetNames', 'figureNames', 'deepNames', 'compass', 'numbers', 'lines', 'ecliptic', 'radec'] },
   { name: 'Constellations', about: 'Figures and their names', on: [...SKY, 'figureNames', 'lines'] },
   { name: 'Just stars', about: 'Nothing else at all', on: ['twinkle'] },

@@ -97,7 +97,7 @@ input[type="checkbox"] { min-height: 0; width: 20px; height: 20px; margin: 0; ac
 #unbare { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 5; opacity: .35; }
 #unbare:hover, #unbare:focus-visible { opacity: 1; }
 .bare #unbare { display: block; }
-.bare header, .bare footer, .bare #guide, .bare #message { display: none; }
+.bare header, .bare footer, .bare #guide, .bare #card, .bare #message { display: none; }
 
 #card {
   position: absolute; right: 12px; top: 68px; width: 330px; padding: 18px 20px 14px; z-index: 2;

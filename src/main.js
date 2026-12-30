@@ -42,7 +42,7 @@ let sky, labels, stars, catalogue, namedStars, constellations, deepSky;
 const meteors = createMeteors();
 let guideKey = '';
 let width = 1, height = 1, dpr = 1;
-let bodies = [], bodiesTime = NaN, matrix, skyNow, limit = 0;
+let bodies = [], bodiesTime = NaN, matrix, skyNow, limit = 0, shown = 0;
 let night, nightKey = '', track = null, stripKey = '';
 
 // Small memory between visits ------------------------------------------------
@@ -139,6 +139,7 @@ function select(object, { turn = false, note = '', fov } = {}) {
   state.note = { text: note, night: nightId() };
   track = null;
   stripKey = '';
+  dirty = true;
   $('card').hidden = !object;
   if (!object) { setTracking(false); return; }
   refreshCard();
@@ -151,6 +152,7 @@ function select(object, { turn = false, note = '', fov } = {}) {
  * stays fixed to the ground, so the turning sky carries the thing away.
  */
 function setTracking(on, fov = state.view.fov) {
+  if (!on && state.tracking) state.goal = null; // it was only a zoom, from where we used to look
   state.tracking = on && Boolean(state.selected);
   $('track').setAttribute('aria-pressed', String(state.tracking));
   $('track').textContent = state.tracking ? 'Tracking' : 'Track it';
@@ -209,7 +211,7 @@ function pick(px, py, touch) {
 const spread = () => state.view.fov * Math.min(2, Math.max(0.6, 700 / Math.min(width, height)));
 
 /** Zooming in works like binoculars: it shows fainter stars. */
-const zoomedLimit = () => Math.min(8.2, limit + state.tune.faint + Math.max(-0.5, 1.5 * Math.log2(75 / spread())));
+const zoomedLimit = () => Math.min(8.2, shown + state.tune.faint + Math.max(-0.5, 1.5 * Math.log2(75 / spread())));
 
 /** Brings positions up to date with the state's time and place. */
 function update() {
@@ -218,8 +220,9 @@ function update() {
   if (!(Math.abs(state.time - bodiesTime) < 1000)) {
     bodies = bodiesAt(date, state.place);
     bodiesTime = state.time;
+    limit = limitingMagnitude(bodies[0].alt, bodies[1]);
   }
-  limit = state.show.daylight ? limitingMagnitude(bodies[0].alt, bodies[1]) : 6.5; // 6.5: a perfectly dark sky
+  shown = state.show.daylight ? limit : 6.5; // 6.5: a perfectly dark sky
   skyNow = skyMatrix(date, state.place);
 }
 
@@ -281,6 +284,7 @@ function moveLand(dt) {
 }
 
 let last = 0, slow = 0, lastCard = 0, nights = 0, skipped = false, owed = 0, flying = 0;
+let drawn = '', dirty = true; // what the last frame showed, and whether something else has changed since
 
 function frame(ms) {
   requestAnimationFrame(frame);
@@ -304,28 +308,30 @@ function frame(ms) {
   if (state.selected && ms - lastCard > 1000 && (state.playing || state.live)) { lastCard = ms; refreshCard(); }
 
   update();
-  const { az, alt, fov } = state.view, ground = land;
   moveView(dt);
   moveLand(dt);
   // With nothing moving but the twinkling, half as many frames look the same and halve the work.
-  const still = az === state.view.az && alt === state.view.alt && fov === state.view.fov && Math.abs(land - ground) < 1e-3 && !pointers.size && !state.playing && !flying;
+  const picture = [state.view.az, state.view.alt, state.view.fov, land.toFixed(3), state.live || state.time].join();
+  const still = picture === drawn && !dirty && !flying && elapsed < 0.02;
   owed += dt;
   if (still && (skipped = !skipped)) return;
+  drawn = picture;
+  dirty = false;
   matrix = viewMatrix(state.view);
   const date = new Date(state.time), { view, show, selected } = state;
   const deep = zoomedLimit();
   const active = SHOWERS.map((s) => ({ shower: s, rate: meteorsPerHour(s, date, toAltAz(applyMatrix(skyNow, s.dir)).alt, limit) })).filter((a) => a.rate >= 3 || (a.shower === selected && a.rate > 0));
   sky.draw({
-    skyMatrix: skyNow, view, matrix, bodies, limit: deep, naked: limit, show, seconds: calm.matches ? 0 : ms / 1000, twinkle: show.twinkle && !calm.matches,
+    skyMatrix: skyNow, view, matrix, bodies, limit: deep, naked: shown, show, seconds: calm.matches ? 0 : ms / 1000, twinkle: show.twinkle && !calm.matches,
     land: show.ground ? land : 0, tune: state.tune,
   });
   const falling = stepMeteors(owed, active);
   flying = falling.length;
   owed = 0;
   labels.draw({
-    view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: limit, spread: spread(), show, landSolid: landSolid(),
+    view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: shown, spread: spread(), show, landSolid: landSolid(),
     selected: selected && { name: selected.name, now: whereIs(selected), reach: ringSize(selected), faint: selected.kind === 'online' || selected.name === 'Pluto' },
-    radiants: show.meteors ? active.map((a) => a.shower) : [], smudges: !show.deep ? [] : deepSky.filter((o) => o.mag < deep - 0.5),
+    radiants: show.meteors && !isBare() ? active.map((a) => a.shower) : [], smudges: !show.deep ? [] : deepSky.filter((o) => o.mag < deep - 0.5),
     meteors: falling,
   });
   drawStrip(date);
@@ -398,6 +404,7 @@ function ringSize(o) {
 function resize() {
   width = Math.max(1, $('stage').clientWidth);
   height = Math.max(1, $('stage').clientHeight);
+  dirty = true; // resizing wipes both canvases
   sky.resize(width, height, dpr);
   labels.resize(width, height, Math.min(2, devicePixelRatio || 1));
 }
@@ -454,7 +461,7 @@ function listenToSky() {
       if (travelled > 4) drag(dx, dy, (e.timeStamp - lastMove) / 1000);
     } else {
       const [a, b] = [...pointers.values()], apart = Math.hypot(a.x - b.x, a.y - b.y);
-      drag(dx / 2, dy / 2, 0);
+      if (!state.tracking) drag(dx / 2, dy / 2, 0); // zooming does not let go
       if (pinch && apart) zoom(pinch / apart, (a.x + b.x) / 2, (a.y + b.y) / 2);
       pinch = apart;
     }
@@ -474,6 +481,7 @@ function listenToSky() {
     zoom(Math.exp(Math.max(-150, Math.min(150, e.deltaY * lines)) * 0.0016), e.clientX, e.clientY);
   }, { passive: false });
   canvas.addEventListener('keydown', (e) => {
+    if (state.tracking && e.key.startsWith('Arrow')) setTracking(false);
     const step = state.view.fov / 12, to = state.goal ?? { ...state.view };
     const moves = {
       ArrowLeft: () => { to.az -= step; }, ArrowRight: () => { to.az += step; },
@@ -482,7 +490,6 @@ function listenToSky() {
     };
     if (!moves[e.key] || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    if (state.tracking && e.key.startsWith('Arrow')) setTracking(false);
     moves[e.key]();
     state.goal = clampView(to);
   });
@@ -636,6 +643,7 @@ function listenToPanels() {
 
 /** Call after changing state.show or state.tune. */
 function showChanged() {
+  dirty = true;
   showSwitches(state.show, state.tune);
   document.documentElement.classList.toggle('red', state.show.red);
   save();
@@ -677,7 +685,8 @@ function listenToView() {
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && isBare()) setBare(false);
     // Letters typed into a box are text, and Space on a button presses it.
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, select, button, summary, a')) return;
+    const busy = e.key === ' ' ? 'input, select, button, summary, a, label' : 'input:not([type=checkbox], [type=range]), select';
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.(busy)) return;
     const action = shortcuts[e.key.toLowerCase()];
     if (action) { e.preventDefault(); action(); }
   });

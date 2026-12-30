@@ -55,21 +55,39 @@ export function spectralWords(type) {
   const colour = COLOURS[type?.[0]];
   if (!colour) return '';
   const size = type.match(/^[A-Z][\d.]*[^IV]*?(Ia|Ib|III|II|IV|I|V)/)?.[1];
-  const word = { I: 'supergiant', Ia: 'supergiant', Ib: 'supergiant', II: 'bright giant', III: 'giant', IV: 'subgiant, starting to swell', V: 'star of the ordinary kind, like the Sun' }[size];
+  const word = { I: 'supergiant', Ia: 'supergiant', Ib: 'supergiant', II: 'bright giant', III: 'giant', IV: 'subgiant, starting to swell', V: 'star in the long, steady part of its life' }[size];
   return `${colour} ${word ?? 'star'}`;
 }
 
+/** The colours (B−V) each letter can have. Dust reddens many stars, so the upper ends are generous. */
+const RANGES = { O: [-0.5, 0.5], B: [-0.5, 0.5], A: [-0.3, 0.6], F: [0.05, 0.95], G: [0.4, 1.4], K: [0.65, 1.9], M: [1.2, 9] };
+
+/** Some catalogue entries are really two stars, or were typed from the fainter one. Their colour gives them away. */
+function typeFitsColour({ spectrum, bv }) {
+  const range = RANGES[spectrum?.[0]];
+  return !/comp/.test(spectrum) && (!range || bv === null || (bv >= range[0] && bv <= range[1]));
+}
+
 /** Light output and width compared with the Sun, or null where the data is missing. */
-function starSize({ mag, dist, bv }) {
+function starSize({ mag, dist, bv, spectrum }) {
   if (!dist) return null;
   const absolute = mag - 5 * Math.log10(dist / 3.26156 / 10), light = 10 ** (0.4 * (4.83 - absolute));
   const kelvin = temperature(bv);
-  if (!kelvin) return { absolute, light, width: null };
+  // The sum below only holds for ordinary stars of a known, single colour.
+  if (!kelvin || bv > 1.9 || /^[CNRSW]/.test(spectrum) || !typeFitsColour({ spectrum, bv })) return { absolute, light, width: null };
   // Cool and very hot stars shine mostly in light we cannot see. This curve (Reed 1998) adds it back.
   const t = Math.log10(kelvin) - 4;
   const correction = -8.499 * t ** 4 + 13.421 * t ** 3 - 8.131 * t ** 2 - 3.901 * t - 0.438;
   const all = 10 ** (0.4 * (4.74 - absolute - correction));
   return { absolute, light, width: Math.sqrt(all) * (5772 / kelvin) ** 2 };
+}
+
+/** The year light set out. Far distances are less certain, so round more. There is no year 0. */
+function yearLeft(date, dist) {
+  const step = dist < 100 ? 1 : dist < 1000 ? 10 : 100;
+  const year = Math.round((date.getUTCFullYear() + date.getUTCMonth() / 12 - dist) / step) * step;
+  if (year > 0) return `About ${year}${year < 1000 ? ' AD' : ''}`;
+  return `About ${(-year || 1).toLocaleString('en-CA')} BC`;
 }
 
 /** The next time it stands highest, due south or due north, and how high that is. */
@@ -152,6 +170,10 @@ export function whereAndWhen(o, { date, place, alt, radius }) {
     const rows = [['Rises', rise ? when(rise) : 'Not in the next day'], ['Sets', set ? when(set) : 'Not in the next day']];
     facts.push(...(up ? rows.reverse() : rows));
   }
+  if (Math.abs(place.lat) > 89.5) { // the sky turns around the point overhead, so heights do not change
+    if (o.kind !== 'body') facts.push(['Highest', `Stays about ${Math.round(alt)}° ${alt < 0 ? 'below the horizon' : 'up'}`]);
+    return { up, always, rises: rise && when(rise), facts };
+  }
   const top = highest(o, date, place);
   if (top.alt > 0) facts.push(['Highest', `${when(top.time)}, ${Math.round(top.alt)}° up`]);
   return { up, always, rises: rise && when(rise), facts };
@@ -162,14 +184,13 @@ export function moreAbout(o, { date, place, bodies, catalogue }) {
   const facts = [], b = o.kind === 'body' && bodies.find((x) => x.name === o.name);
   const dir = b ? toStarAxes(b.dir, date, place) : o.dir, [ra, dec] = raDec(dir);
   if (o.kind === 'star') {
-    const words = spectralWords(o.spectrum), size = starSize(o);
+    const words = typeFitsColour(o) ? spectralWords(o.spectrum) : 'Unclear: its listed type and colour disagree', size = starSize(o);
     if (words) facts.push(['Kind of star', words]);
     if (size) {
       facts.push(['Light output', `About ${rough(size.light)} × the Sun`]);
       if (size.width) facts.push(['Real size', `About ${rough(size.width)} × as wide as the Sun`]);
       facts.push(['Absolute magnitude', size.absolute.toFixed(1)]);
-      const year = Math.round(date.getUTCFullYear() + date.getUTCMonth() / 12 - o.dist);
-      facts.push(['Its light left', year > 0 ? `About ${o.dist > 300 ? Math.round(year / 10) * 10 : year}` : `About ${commas(1 - year)} BC`]);
+      facts.push(['Its light left', yearLeft(date, o.dist)]);
       facts.push(['Distance in parsecs', (o.dist / 3.26156).toFixed(o.dist < 326 ? 2 : 0)]);
     }
     if (o.bv !== null) facts.push(['Colour index, B−V', o.bv.toFixed(2).replace('-', '−')]);

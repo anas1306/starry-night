@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bodiesAt, toAltAz } from '../src/astro.js';
 import { buildCatalogue, readStars, search } from '../src/catalogue.js';
-import { formatDec, formatRa, highest, moreAbout, raDec, spectralWords } from '../src/details.js';
+import { formatDec, formatRa, describe, highest, moreAbout, raDec, spectralWords, whereAndWhen } from '../src/details.js';
 import { follow, lagBehind } from '../src/follow.js';
+import { SHOWERS } from '../src/events.js';
 import { DEFAULTS, SWITCHES, VIEWS, matchingView, viewSettings } from '../src/views.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url));
@@ -79,7 +80,7 @@ test('R28: nothing is invented when the data lacks it', () => {
 });
 
 test('R28: spectral types are explained', () => {
-  assert.match(spectralWords('A0Vvar'), /^White.*ordinary/);
+  assert.match(spectralWords('A0Vvar'), /^White.*steady part/);
   assert.match(spectralWords('K1.5III'), /^Orange.*giant/);
   assert.match(spectralWords('M2Iab:'), /^Red.*supergiant/);
   assert.match(spectralWords('B8Ia'), /^Blue-white.*supergiant/);
@@ -98,4 +99,41 @@ test('R28: the highest point and constellation are right', () => {
   assert.equal(more(find('vega')).Constellation, 'Lyra');
   assert.ok(more(find('saturn')).Constellation);
   assert.match(more(find('orion'))['Brightest star'], /Rigel/);
+});
+
+test('R28: a star whose listed type and colour disagree gets no description or size', () => {
+  for (const name of ['capella', 'dubhe', 'almach', 'mira']) {
+    const facts = more(find(name));
+    assert.match(facts['Kind of star'], /disagree/, name);
+    assert.equal(facts['Real size'], undefined, name);
+  }
+  assert.doesNotMatch(spectralWords('B6Vpe'), /like the Sun/);
+});
+
+test('R28: no star is given an impossible size', () => {
+  const known = catalogue.filter((o) => o.kind === 'star' && o.dist && o.mag < 6.5);
+  for (const o of known) {
+    const text = more(o)['Real size'];
+    if (text) assert.ok(number(text) < 2200, `${o.name}: ${text}`); // the widest stars known
+  }
+});
+
+test('R28: the year light left is a real year, no more exact than the distance', () => {
+  for (const [dist, year] of [[8.6, /^About 2018$/], [2026.95, /^About 1[0]{0,2} (AD|BC)$|^About \d+ BC$/], [2500, /00 BC$/], [900, /0$/]]) {
+    const text = more({ ...find('sirius'), dist })['Its light left'];
+    assert.match(text, year);
+    assert.doesNotMatch(text, /About 0$/);
+  }
+});
+
+test('R28: at a pole nothing is ever "highest"', () => {
+  const pole = { lat: 90, lon: 0, zone: 'UTC' };
+  const { facts } = whereAndWhen(find('vega'), { date: at, place: pole, alt: 38.8 });
+  assert.ok(facts.some(([k, v]) => k === 'Highest' && /Stays/.test(v)));
+});
+
+test('R21: the meteor rate on the card follows the light it is given', () => {
+  const perseids = SHOWERS.find((s) => /Perseid/.test(s.name)), date = new Date('2026-08-13T14:00:00Z');
+  const rate = (limit) => Object.fromEntries(describe(perseids, { date, place: PEI, bodies: bodiesAt(date, PEI), limit }).facts)['At this moment'];
+  assert.match(rate(-5), /Fewer/);
 });
