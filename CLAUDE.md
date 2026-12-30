@@ -2,6 +2,8 @@
 
 - `SPEC.md` is the truth. Build one numbered requirement at a time, and change
   the spec before the code. The owner approves spec changes.
+- Never push to `main`: it is the live site. Open a pull request, wait for the tests
+  and the owner's yes, then merge.
 - Write the test first and watch it fail.
 - Before saying something works: run `npm test`, then `npm start` and use it in
   a browser at phone width (360 px) and desktop width.
