@@ -40,7 +40,8 @@ test('R1: the catalogue is complete to magnitude 7 and sorted by brightness', ()
     if (stars.mag[i] <= 7) n++;
     if (i) assert.ok(stars.mag[i] >= stars.mag[i - 1]);
   }
-  assert.ok(n > 14000, `${n} stars`);
+  // Counted in the HYG v4.1 source file itself, not in our output.
+  assert.equal(n, 15598);
   assert.equal(star('sirius').index, 0);
 });
 

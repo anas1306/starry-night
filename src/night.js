@@ -3,9 +3,9 @@
 // Dragging along it changes the time.
 
 import { altitudeOf, skyMatrix } from './astro.js';
-import { clock, noonBefore } from './time.js';
+import { clock, noonsAround } from './time.js';
 
-const DAY = 86400000, STEPS = 144;
+const STEPS = 144;
 
 const SHADES = [[-18, '#0a0d1f'], [-12, '#17224a'], [-6, '#3b4a7e'], [0, '#c98a72'], [6, '#8fb4d6'], [90, '#a9cbe8']];
 
@@ -19,22 +19,32 @@ function shade(alt) {
 
 /** Samples the day once. main.js keeps the result until the day or place changes. */
 export function sampleNight(date, place) {
-  const start = noonBefore(date, place.zone);
-  const times = Array.from({ length: STEPS + 1 }, (_, i) => new Date(+start + i * DAY / STEPS));
+  const [start, end] = noonsAround(date, place.zone), length = end - start;
+  const times = Array.from({ length: STEPS + 1 }, (_, i) => new Date(+start + i * length / STEPS));
   const sun = times.map((t) => altitudeOf('Sun', t, place));
   const moon = times.map((t) => altitudeOf('Moon', t, place));
   const crossing = (level, down) => {
     for (let i = 1; i <= STEPS; i++) {
       const a = sun[i - 1] - level, b = sun[i] - level;
-      if (down ? a > 0 && b <= 0 : a <= 0 && b > 0) return new Date(+times[i - 1] + DAY / STEPS * a / (a - b));
+      if (down ? a > 0 && b <= 0 : a <= 0 && b > 0) return new Date(+times[i - 1] + length / STEPS * a / (a - b));
     }
     return null;
   };
   // -0.833: the Sun's top edge on the horizon, with the air bending its light.
   return {
-    start, times, sun, moon, set: crossing(-0.833, true), rise: crossing(-0.833, false),
+    start, end, times, sun, moon, set: crossing(-0.833, true), rise: crossing(-0.833, false),
     dark: crossing(-18, true), dawn: crossing(-18, false),
   };
+}
+
+/** The next moment it is properly dark, or null if that is more than a day or so away. */
+export function nextDark(date, place) {
+  const tonight = sampleNight(date, place), tomorrow = sampleNight(tonight.end, place);
+  for (const { times, sun } of [tonight, tomorrow]) {
+    const i = times.findIndex((t, k) => t > date && sun[k] < -14);
+    if (i >= 0) return times[i];
+  }
+  return null;
 }
 
 /** Height of the selected object through the same day. */
@@ -53,7 +63,7 @@ export function drawNight(canvas, { night, track, trackName, date, place, red })
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const x = (t) => (t - night.start) / DAY * w;
+  const x = (t) => (t - night.start) / (night.end - night.start) * w;
   const base = h - 20, top = 6;
 
   const fill = ctx.createLinearGradient(0, 0, w, 0);

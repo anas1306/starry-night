@@ -82,6 +82,8 @@ Everywhere
 - Object below the horizon when searched: turn to it and say when it rises.
 - The poles, the date line, and southern latitudes.
 - Place in another time zone: show that place's local time, and name the zone.
+  (proposed) Typed coordinates use whole hours from Greenwich by longitude,
+  unless this computer's own zone is within two hours of that.
 - No WebGL: say what is wrong, not a blank page.
 - Cloud forecast unavailable: score without it and say so. Never guess.
 - Stars with no measured distance or colour: say "not measured".

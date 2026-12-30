@@ -22,3 +22,24 @@ export const PLACES = [
   { name: 'North Pole', lat: 90, lon: 0, zone: 'UTC' },
   { name: 'South Pole', lat: -90, lon: 0, zone: 'Antarctica/South_Pole' },
 ];
+
+/** Reads "-63.1", "63.1 W" or "63,1° w" as degrees. NaN if it is not a number. */
+export function parseAngle(text) {
+  const m = /^([-−+]?)(\d+(?:[.,]\d*)?)\s*°?\s*([nsew]?)$/i.exec(text.trim());
+  if (!m) return NaN;
+  const flip = /[-−]/.test(m[1]) !== /[sw]/i.test(m[3]);
+  return Number(m[2].replace(',', '.')) * (flip ? -1 : 1);
+}
+
+/**
+ * A time zone for coordinates typed by hand. Finding the legal zone would need
+ * a map of borders, so: use this computer's own zone when it is close enough,
+ * otherwise whole hours from Greenwich, one for every 15 degrees of longitude.
+ */
+export function zoneFor(lon, date, own) {
+  const hours = Math.round(lon / 15);
+  const wall = new Date(date.toLocaleString('en-US', { timeZone: own }));
+  const utc = new Date(date.toLocaleString('en-US', { timeZone: 'UTC' }));
+  if (Math.abs((wall - utc) / 3600000 - lon / 15) <= 2) return own;
+  return hours === 0 ? 'UTC' : `Etc/GMT${hours > 0 ? '-' : '+'}${Math.abs(hours)}`;
+}

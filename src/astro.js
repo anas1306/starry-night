@@ -84,6 +84,13 @@ export function altitudeOf(name, date, place) {
 }
 
 /**
+ * Is it up? Air bends light near the horizon, so things show while still 0.57
+ * degrees below it, and the Sun and Moon count from their top edge. Rise and
+ * set times use the same rule, so the two never disagree.
+ */
+export const isUp = (object, alt) => alt > -(34 / 60 + (object.radius ?? 0));
+
+/**
  * The next rise and set after `date`. `always` is 'up' or 'down' when the
  * object does neither in the coming day, which is normal near the poles.
  */
@@ -102,7 +109,9 @@ export function riseSet(object, date, place) {
   let always = null;
   if (!rise && !set) {
     const eq = Equator(body, time, obs, true, true);
-    always = Horizon(time, obs, eq.ra, eq.dec).altitude > 0 ? 'up' : 'down';
+    const { altitude } = Horizon(time, obs, eq.ra, eq.dec);
+    const radius = RADIUS_KM[object.name] ? Math.asin(RADIUS_KM[object.name] / (eq.dist * KM_PER_AU)) / RAD : 0;
+    always = isUp({ radius }, altitude) ? 'up' : 'down';
   }
   return { rise, set, always };
 }

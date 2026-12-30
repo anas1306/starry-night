@@ -46,9 +46,12 @@ export const zoneName = (date, zone) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: zone, timeZoneName: 'short' })
     .formatToParts(date).find((p) => p.type === 'timeZoneName').value;
 
-/** The local noon at or before this moment: where the night strip begins. */
-export function noonBefore(date, zone) {
+/**
+ * The local noons either side of this moment: the ends of the night strip.
+ * Usually 24 hours apart, but 23 or 25 when the clocks change.
+ */
+export function noonsAround(date, zone) {
   const noon = (d) => fromLocalInput(`${toLocalInput(d, zone).slice(0, 10)}T12:00`, zone);
   const today = noon(date);
-  return today <= date ? today : noon(new Date(today - 86400000));
+  return today <= date ? [today, noon(new Date(+today + 86400000))] : [noon(new Date(today - 86400000)), today];
 }

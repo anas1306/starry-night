@@ -1,7 +1,7 @@
 # How it works
 
 A tour for someone who wants to change the code or explain it. Read it with the
-files open. About 1,000 lines are ours; `vendor/` is other people's.
+files open. About 1,700 lines are ours; `vendor/` is other people's.
 
 ## The one idea
 
@@ -42,6 +42,7 @@ matrix inversion.
 | `src/labels.js` | Names, on a second canvas above the first. |
 | `src/night.js` | The noon-to-noon strip at the bottom. |
 | `src/time.js` | Time zones. |
+| `src/places.js` | The place list, and reading typed coordinates. |
 | `tools/build_data.py` | Turns the public source files into `data/`. |
 
 ## What happens in one frame
@@ -92,7 +93,9 @@ than life so you can find them.
 
 **What are its limits?** Dates from 1900 to 2100. It ignores the bending of
 light near the horizon (up to half a degree) when drawing, but not in rise and
-set times. Stars' own slow motion since the year 2000 is ignored too.
+set times. Stars' own slow motion since the year 2000 is ignored too. Coordinates
+typed by hand get a clock worked out from the longitude, which can differ from the
+legal one by an hour or two (`zoneFor()` in `places.js`).
 
 ## Try changing something
 

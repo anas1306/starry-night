@@ -28,5 +28,6 @@ The script's first lines say which files it needs.
 - Constellation figures, names and Milky Way outlines:
   [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn, BSD 3-Clause.
 - Sun, Moon and planets: [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross, MIT.
+- Lettering: Alegreya and Alegreya Sans by Juan Pablo del Peral, SIL Open Font License.
 - Drawing: [Three.js](https://threejs.org), MIT.
 - Licence texts are in `vendor/licenses`.

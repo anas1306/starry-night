@@ -7,7 +7,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0a0d1f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151b36'/%3E%3Cpath d='M16 4l2.6 9.4L28 16l-9.4 2.6L16 28l-2.6-9.4L4 16l9.4-2.6z' fill='%23ffb59a'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Alegreya:ital,wght@0,500;1,500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,6 +15,8 @@
 <canvas id="sky" tabindex="0" aria-label="The sky. Drag or use the arrow keys to look around, plus and minus to zoom."></canvas>
 <canvas id="labels" aria-hidden="true"></canvas>
 <p id="message" role="status">Loading 41,000 stars…</p>
+
+<p id="announce" class="hidden" role="status"></p>
 
 <header>
   <button id="place-button" aria-expanded="false" aria-controls="place-panel"></button>
@@ -31,9 +32,10 @@
   <select id="preset"></select>
   <button type="button" id="locate">Use my location</button>
   <div class="pair">
-    <span><label for="lat">Latitude</label><input id="lat" inputmode="decimal" autocomplete="off"></span>
-    <span><label for="lon">Longitude</label><input id="lon" inputmode="decimal" autocomplete="off"></span>
+    <span><label for="lat">Latitude</label><input id="lat" autocomplete="off"></span>
+    <span><label for="lon">Longitude</label><input id="lon" autocomplete="off"></span>
   </div>
+  <small>Like 46.2 N or −63.1. Times use the clock for that longitude.</small>
   <p id="place-error" role="alert"></p>
   <button type="submit" class="main">Go there</button>
 </form>
@@ -46,7 +48,7 @@
   <label><input type="checkbox" id="show-red"> Red night mode</label>
 </div>
 
-<aside id="card" aria-live="polite" hidden>
+<aside id="card" aria-label="Details" hidden>
   <button id="close" aria-label="Close details">
     <svg viewBox="0 0 20 20" width="20" height="20"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>

@@ -1,18 +1,18 @@
 // The app: holds the state, listens to the person, and asks for one frame at
 // a time. Read this file from the bottom: start() sets up, frame() repeats.
 
-import { applyMatrix, bodiesAt, limitingMagnitude, moonPhase, riseSet, skyMatrix, temperature, toAltAz } from './astro.js';
+import { applyMatrix, bodiesAt, isUp, limitingMagnitude, moonPhase, riseSet, skyMatrix, temperature, toAltAz } from './astro.js';
 import { buildCatalogue, readStars, search } from './catalogue.js';
 import { createLabels } from './labels.js';
-import { drawNight, sampleNight, sampleObject } from './night.js';
-import { PLACES } from './places.js';
+import { drawNight, nextDark, sampleNight, sampleObject } from './night.js';
+import { PLACES, parseAngle, zoneFor } from './places.js';
 import { clampView, pixelScale, project, unproject, viewMatrix } from './projection.js';
 import { createSky } from './sky.js';
-import { clock, day, fromLocalInput, noonBefore, toLocalInput, zoneName } from './time.js';
+import { clock, day, fromLocalInput, noonsAround, toLocalInput, zoneName } from './time.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const EARLIEST = Date.UTC(1900, 0, 1), LATEST = Date.UTC(2100, 11, 31);
+const EARLIEST = Date.UTC(1900, 0, 1), LATEST = Date.UTC(2101, 0, 1);
 
 const state = {
   place: PLACES[0],
@@ -85,20 +85,18 @@ function showPlace() {
   $('preset').value = i < 0 ? '' : String(i);
 }
 
-/** Uses this computer's own time zone, because coordinates alone do not say which zone applies. */
 function customPlace(lat, lon, name) {
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const side = (v, plus, minus) => `${Math.abs(v).toFixed(2)}° ${v < 0 ? minus : plus}`;
-  setPlace({ name: name ?? `${side(lat, 'N', 'S')}, ${side(lon, 'E', 'W')}`, lat, lon, zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  setPlace({ name: name ?? `${side(lat, 'N', 'S')}, ${side(lon, 'E', 'W')}`, lat, lon, zone: name ? own : zoneFor(lon, new Date(state.time), own) });
 }
 
 /** By day the first view would be an empty blue sky, so open on tonight and say so. */
 function openAtNight() {
-  const now = new Date(), sample = sampleNight(now, state.place);
-  const i = sample.times.findIndex((t, k) => t >= now && sample.sun[k] < -14);
-  const sunNow = bodiesAt(now, state.place)[0].alt;
-  if (sunNow < -10 || i < 0) return;
-  setTime(+sample.times[i]);
-  say(`It is not dark in ${state.place.name} yet, so this is tonight at ${clock(sample.times[i], state.place.zone)}. Press Now for the sky this minute.`);
+  const now = new Date(), dark = nextDark(now, state.place);
+  if (!dark || bodiesAt(now, state.place)[0].alt < -10) return;
+  setTime(+dark);
+  say(`It is not dark in ${state.place.name} yet, so this is tonight at ${clock(dark, state.place.zone)}. Press Now for the sky this minute.`);
 }
 
 /** Faces whichever famous constellation is best placed. */
@@ -124,6 +122,7 @@ function select(object, { turn = false } = {}) {
   $('card').hidden = !object;
   if (!object) return;
   refreshCard();
+  $('announce').textContent = `${object.name}. ${$('card-where').textContent}`;
   if (turn) {
     const { alt, az } = toAltAz(whereIs(object));
     state.spin = { az: 0, alt: 0 };
@@ -164,7 +163,7 @@ function refreshCard() {
   update();
   const date = new Date(state.time), zone = state.place.zone;
   const { kind, facts } = describe(o, date);
-  const { alt, az } = toAltAz(whereIs(o)), up = alt > 0;
+  const { alt, az } = toAltAz(whereIs(o)), body = bodies.find((b) => b.name === o.name), up = isUp(body ?? o, alt);
   const { rise, set, always } = riseSet(o, date, state.place);
   const compass = COMPASS[Math.round(az / 45) % 8];
 
@@ -196,14 +195,15 @@ function refreshCard() {
 function pick(px, py, touch) {
   const slack = touch ? 30 : 18;
   let best = null, bestScore = Infinity;
-  const consider = (object, dir, mag) => {
+  const consider = (object, dir, mag, size = 0) => {
     if (state.show.ground && dir[1] < 0) return;
     const p = project(dir, matrix, state.view.fov, width, height);
-    const d = Math.hypot(p.x - px, p.y - py);
+    // Inside the Sun's or Moon's disc counts as a direct hit.
+    const d = Math.max(0, Math.hypot(p.x - px, p.y - py) - size);
     const score = d + mag * 2.5;
     if (!p.behind && d < slack && score < bestScore) { best = object; bestScore = score; }
   };
-  for (const b of bodies) if (b.name === 'Sun' || b.name === 'Moon' || b.mag < zoomedLimit()) consider(catalogue.find((o) => o.name === b.name), b.dir, b.mag - 3);
+  for (const b of bodies) if (b.name === 'Sun' || b.name === 'Moon' || b.mag < zoomedLimit()) consider(catalogue.find((o) => o.name === b.name), b.dir, b.mag - 3, discSize(b));
   for (const o of catalogue) {
     if (o.kind !== 'star') continue;
     if (o.mag > zoomedLimit()) break; // brightest first
@@ -248,8 +248,10 @@ function moveView(dt) {
   }
 }
 
+const showTime = () => { $('when').value = toLocalInput(new Date(state.time), state.place.zone); };
+
 function drawStrip(date) {
-  const key = `${+noonBefore(date, state.place.zone)} ${state.place.lat} ${state.place.lon} ${state.place.zone}`;
+  const key = `${+noonsAround(date, state.place.zone)[0]} ${state.place.lat} ${state.place.lon} ${state.place.zone}`;
   if (key !== nightKey) { night = sampleNight(date, state.place); nightKey = key; track = null; }
   if (state.selected && !track) track = sampleObject(state.selected, night, state.place);
   // Redraw only when something on the strip changed.
@@ -258,9 +260,10 @@ function drawStrip(date) {
   if (drawn === stripKey) return;
   stripKey = drawn;
   drawNight(strip, { night, track: state.selected && track, trackName: state.selected?.name, date, place: state.place, red: state.show.red });
+  strip.setAttribute('aria-valuemax', Math.round((night.end - night.start) / 60000));
   strip.setAttribute('aria-valuenow', Math.round((date - night.start) / 60000));
   strip.setAttribute('aria-valuetext', `${clock(date, state.place.zone)}, ${day(date, state.place.zone)}`);
-  if (document.activeElement !== $('when')) $('when').value = toLocalInput(date, state.place.zone);
+  if (document.activeElement !== $('when')) showTime();
   $('zone').textContent = zoneName(date, state.place.zone);
 }
 
@@ -296,10 +299,13 @@ function frame(ms) {
   drawStrip(date);
 }
 
+/** Radius on screen, in pixels. Zero for planets, which are points here. */
+const discSize = (b) => b.radius * Math.PI / 180 * pixelScale(state.view.fov, width, height);
+
 function ringSize(o) {
   if (o.kind === 'constellation') return 26;
   const b = o.kind === 'body' && bodies.find((x) => x.name === o.name);
-  return Math.max(16, b ? b.radius * Math.PI / 180 * pixelScale(state.view.fov, width, height) + 9 : 0);
+  return Math.max(16, b ? discSize(b) + 9 : 0);
 }
 
 function resize() {
@@ -405,15 +411,17 @@ function listenToTime() {
   $('later').onclick = () => shift(1);
   $('when').addEventListener('change', (e) => {
     const t = fromLocalInput(e.target.value, state.place.zone);
-    if (t) { setPlaying(false); setTime(+t); }
+    // While a year is being typed the box passes through 0002, 0020 and so on. Ignore those.
+    if (t && t >= EARLIEST && t <= LATEST) { setPlaying(false); setTime(+t); }
   });
+  $('when').addEventListener('blur', showTime); // puts back the real time if the text was not usable
 
   const strip = $('night');
   const scrub = (e) => {
     const box = strip.getBoundingClientRect();
     const t = Math.max(0, Math.min(0.9999, (e.clientX - box.left) / box.width));
     setPlaying(false);
-    setTime(+night.start + t * 86400000);
+    setTime(+night.start + t * (night.end - night.start));
   };
   strip.addEventListener('pointerdown', (e) => { strip.setPointerCapture(e.pointerId); scrub(e); });
   strip.addEventListener('pointermove', (e) => { if (strip.hasPointerCapture(e.pointerId)) scrub(e); });
@@ -430,7 +438,7 @@ function listenToSearch() {
   const box = $('search'), list = $('results');
   let found = [], active = 0;
   const close = () => { list.hidden = true; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
-  const choose = (o) => { select(o, { turn: true }); box.value = ''; close(); box.blur(); };
+  const choose = (o) => { select(o, { turn: true }); box.value = ''; close(); $('sky').focus({ preventScroll: true }); };
   const render = () => {
     const items = found.map((o, i) => {
       const li = document.createElement('li'), small = document.createElement('small');
@@ -484,15 +492,14 @@ function listenToPanels() {
     };
   }
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanels(); });
-  $('close').onclick = () => select(null);
+  $('close').onclick = () => { select(null); $('sky').focus({ preventScroll: true }); };
 
   $('preset').append(new Option('Somewhere else', ''), ...PLACES.map((p, i) => new Option(p.name, i)));
   $('preset').onchange = (e) => { if (e.target.value) { setPlace(PLACES[e.target.value]); $('place-error').textContent = ''; } };
   $('place-panel').onsubmit = (e) => {
     e.preventDefault();
-    const read = (id) => { const text = $(id).value.trim().replace(',', '.'); return text ? Number(text) : NaN; };
-    const lat = read('lat'), lon = read('lon');
-    const problem = !(Math.abs(lat) <= 90) ? 'Latitude is a number from −90 to 90.' : !(Math.abs(lon) <= 180) ? 'Longitude is a number from −180 to 180.' : '';
+    const lat = parseAngle($('lat').value), lon = parseAngle($('lon').value);
+    const problem = !(Math.abs(lat) <= 90) ? 'Latitude goes from 90 S to 90 N.' : !(Math.abs(lon) <= 180) ? 'Longitude goes from 180 W to 180 E.' : '';
     $('place-error').textContent = problem;
     if (problem) return;
     const { place } = state;
@@ -541,6 +548,7 @@ async function start() {
     sky = createSky($('sky'), { stars, constellations: figures, milkyWayUrl: new URL('../data/milkyway.png', import.meta.url).href });
   } catch (error) {
     console.error(error);
+    document.body.classList.add('stopped'); // hides controls that would do nothing
     say('This sky needs WebGL, which is switched off or missing in this browser. Turn on hardware acceleration in the browser settings, or try another browser.');
     return;
   }

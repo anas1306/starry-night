@@ -31,10 +31,9 @@ with open(out / "stars.bin", "wb") as f:
     f.write(np.array([round(float(r["mag"]) * 1000) for r in rows], "<i2").tobytes())
     f.write(np.array([round(float(r["ci"]) * 1000) if r["ci"] else NONE for r in rows], "<i2").tobytes())
 
-info = {}
-for i, r in enumerate(rows):
-    if r["proper"] or r["bf"] or float(r["mag"]) <= 6.5:
-        info[i] = [r["proper"], r["bayer"], r["flam"], r["con"], r["spect"].rstrip(".")]
+info = []
+for r in rows:
+    info.append([r["proper"], r["bayer"], r["flam"], r["con"], r["spect"].rstrip(".")])
 json.dump(info, open(out / "star-names.json", "w"), ensure_ascii=False, separators=(",", ":"))
 
 # Constellations: name, label position, line segments, all in degrees (J2000).
@@ -43,9 +42,10 @@ lines = {}
 for f in json.load(open(src / "lines.json"))["features"]:
     lines.setdefault(f["id"], []).extend(f["geometry"]["coordinates"])
 cons = []
+GENITIVE = {"Crux": "Crucis", "Coronae Austrini": "Coronae Australis"}  # slips in the source
 for f in names:
     p = f["properties"]
-    cons.append({"id": f["id"], "name": p["la"].replace("Maior", "Major"), "en": p["en"], "gen": p["gen"],
+    cons.append({"id": f["id"], "name": p["la"].replace("Maior", "Major"), "en": p["en"], "gen": GENITIVE.get(p["gen"], p["gen"]),
                  "rank": int(p["rank"]), "at": f["geometry"]["coordinates"], "lines": lines.get(f["id"], [])})
 json.dump(cons, open(out / "constellations.json", "w"), ensure_ascii=False, separators=(",", ":"))
 

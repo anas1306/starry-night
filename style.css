@@ -1,3 +1,11 @@
+/* Alegreya and Alegreya Sans, by Juan Pablo del Peral. Kept here so no visitor data goes to a font service. */
+@font-face { font-family: "Alegreya Sans"; font-weight: 400; font-display: swap; src: url(vendor/fonts/sans-400.woff2); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 400; font-display: swap; src: url(vendor/fonts/sans-400-greek.woff2); unicode-range: U+0370-03FF; }
+@font-face { font-family: "Alegreya Sans"; font-weight: 500; font-display: swap; src: url(vendor/fonts/sans-500.woff2); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; font-display: swap; src: url(vendor/fonts/sans-700.woff2); }
+@font-face { font-family: Alegreya; font-weight: 500; font-display: swap; src: url(vendor/fonts/serif-500.woff2); }
+@font-face { font-family: Alegreya; font-weight: 500; font-style: italic; font-display: swap; src: url(vendor/fonts/serif-500-italic.woff2); }
+
 /* Colours come from the sky itself: ink from deep night, peach from dusk. */
 :root {
   color-scheme: dark;
@@ -69,6 +77,7 @@ header > * { pointer-events: auto; }
 #place-panel { left: 12px; display: grid; gap: 8px; }
 #place-panel p { margin: 0; color: var(--dusk); }
 #place-panel p:empty { display: none; }
+.panel small { color: var(--quiet); font-size: 15px; line-height: 1.3; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #view-panel { right: 12px; width: 230px; padding: 8px 16px; }
 #view-panel label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
@@ -95,6 +104,8 @@ footer {
 #zone { color: var(--quiet); padding-right: 8px; }
 #when { padding: 0 6px; }
 #night { display: block; width: 100%; height: 72px; cursor: ew-resize; touch-action: none; border-radius: 6px; }
+
+.stopped header, .stopped footer { display: none; }
 
 @media (max-width: 640px) {
   #controls { display: grid; grid-template-columns: 44px 1fr auto 60px; }

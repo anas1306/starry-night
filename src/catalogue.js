@@ -33,6 +33,9 @@ const GREEK = {
 
 export const PLANETS = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
 
+/** Lower case, no accents, single spaces: applied to names and to what is typed. */
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+
 /** Everything a person can search for or tap, as one list. */
 export function buildCatalogue(stars, names, constellations) {
   const genitive = Object.fromEntries(constellations.map((c) => [c.id, c.gen]));
@@ -46,18 +49,19 @@ export function buildCatalogue(stars, names, constellations) {
     list.push({
       kind: 'constellation', name: c.name, english: c.en, id: c.id,
       dir: [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)],
-      keys: [c.name.toLowerCase(), c.en.toLowerCase()],
+      keys: [plain(c.name), plain(c.en)],
     });
   }
   for (let index = 0; index < stars.count; index++) {
-    const [proper, bayer, flamsteed, con, spectrum] = names[index] ?? ['', '', '', '', ''];
+    const [proper, bayer, flamsteed, con, spectrum] = names[index];
     const of = genitive[con] ?? con;
     const [letter, number] = bayer.split('-');
     const [symbol, word] = (GREEK[letter] ?? '').split(' ');
     const keys = [];
-    if (proper) keys.push(proper.toLowerCase());
-    if (word) keys.push(`${word}${number ? ` ${number}` : ''} ${of}`.toLowerCase());
-    if (flamsteed) keys.push(`${flamsteed} ${of}`.toLowerCase());
+    if (proper) keys.push(plain(proper));
+    if (word) keys.push(plain(`${word} ${of}`));
+    if (word && number) keys.push(plain(`${word} ${number} ${of}`));
+    if (flamsteed) keys.push(plain(`${flamsteed} ${of}`));
     const hip = stars.hip[index];
     if (hip) keys.push(`hip ${hip}`);
     const formal = symbol ? `${symbol}${number ?? ''} ${of}` : flamsteed ? `${flamsteed} ${of}` : '';
@@ -72,7 +76,7 @@ export function buildCatalogue(stars, names, constellations) {
 
 /** Names that start with the text come first, then names that contain it. */
 export function search(catalogue, text, limit = 8) {
-  const q = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const q = plain(text);
   if (!q) return [];
   const exact = [], starts = [], inside = [];
   for (const o of catalogue) {
