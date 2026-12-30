@@ -89,4 +89,4 @@ Two findings shape the design:
 ## 10. Open questions
 
 1. **Is this the right next step?** I suggest yes, before the PEI map and the star type classifier. Deciding what a target is already does the classifier's job, with a person doing it.
-2. **Should the list wait in the observatory, or greet you when you open the app?** I suggest it waits, with one line in the Tonight guide pointing to it, because you asked to be able to ignore it.
+2. **Should the list wait in the observatory, or greet you when you open the app?** I suggest it waits, with one line in the Tonight guide pointing to it.

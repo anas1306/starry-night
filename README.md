@@ -4,7 +4,7 @@
 
 The real sky above any place and time, in the browser, with what is worth looking
 at tonight and what is coming up. You stand in a field you can walk around, with
-telescopes, binoculars and a logbook. The plan is one app that also says where on PEI to go tonight and what kind of star you are looking at.
+telescopes, binoculars and a logbook. Next is a real mystery to solve with it.
 See [SPEC.md](SPEC.md) for the plan and
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) for a tour of the code.
 

@@ -1,31 +1,41 @@
 # Starry Night: spec
 
-Status: draft 1, waiting for approval. Requirements marked (proposed) are suggestions.
+Status on 30 December 2026: slices 1 to 1d are built and live. No new features
+until the code is tidied and understood (section 8). Anything marked
+(proposed) is a suggestion waiting for the owner's yes, even if it is built.
 
 ## 1. Goal
 
-One web app that answers three questions without switching tools:
-what is above me, where should I go to see it, and what kind of star is that?
-Most tools do one of these. The point here is that they share one sky: pick a
-darker spot on the map and the sky changes to what you would see from there.
+Be the astronomer for a night. You stand in a dark field under the real sky,
+with telescopes, and there is something real to work out.
+
+It is for people who love the stars and wish they could do more than look. Sky
+viewers exist, and so do sites full of real data. The point here is the
+experience of doing the work, not a list of features. The work is always
+optional: you can ignore it and just look up.
 
 ## 2. Users
 
-- Anyone on PEI deciding whether tonight is worth the drive.
-- Anyone anywhere who wants a good-looking, accurate sky in a browser tab.
+- People who love the stars and wish they could do more.
+- Anyone who wants a good-looking, accurate sky in a browser tab.
+- Later: anyone on PEI deciding whether tonight is worth the drive.
 - People looking at the project as portfolio work.
 
 ## 3. Scope
 
-In, one slice at a time:
+| Slice | Requirements | State |
+| --- | --- | --- |
+| 1, the sky | R1 to R8 | built |
+| 1b, tonight and events | R18 to R23 | built |
+| 1c, your controls | R24 to R28 | built |
+| 1d, your field | F1 to F7 | built |
+| Everywhere | R16, R17, R29 | R29 built; R16 and R17 not yet checked on a real phone |
+| 2, one real mystery | to be written before it is built | next, after section 8 |
+| Later: where to go tonight | R9 to R12 | parked |
+| Later: star types | R13 to R15 | parked |
 
-- Slice 1, the sky: R1 to R8
-- Slice 1b, tonight and events: R18 to R21, from feedback on slice 1
-- Slice 1c, your controls: R24 to R28, from feedback on slice 1b
-- Slice 1d, your field: F1 to F7, from feedback on slice 1b
-- Next, real readings from recent nights: drafted in `docs/SPEC-observatory-draft.md`, waiting for approval
-- Slice 2, where to go tonight: R9 to R12
-- Slice 3, star types: R13 to R15
+`docs/SPEC-observatory-draft.md` holds the ideas for slice 2 and beyond. It is a
+draft, not approved.
 
 Out for now: accounts, telescope control, satellites, deep-sky photographs,
 app store releases, and pointing the phone at the sky. The last one is the
@@ -41,8 +51,8 @@ best reason to make a phone app later, so nothing here should block it.
 | Moon's seas and named craters | rounded published positions, typed into `src/moonmap.js` | painted by us; the smallest craters are invented |
 | Meteor showers | International Meteor Organization, 2027 calendar | peak position of the Sun, so it works for any year |
 | Online search | Wikidata | public domain (CC0), no key, callable from a browser; SIMBAD refuses calls from web pages |
-| Light pollution | David Lorenz's atlas | slice 2; check reuse terms before publishing |
-| Cloud forecast | Open-Meteo | slice 2; free, no key, non-commercial |
+| Light pollution | David Lorenz's atlas | parked; check reuse terms before publishing |
+| Cloud forecast | Open-Meteo | parked; free, no key, non-commercial |
 
 No personal data is collected. Location stays in the browser. An online search
 sends only the typed name to Wikidata.
@@ -64,7 +74,7 @@ Slice 1, the sky
   appearing as the Sun sinks. (proposed) Constellation lines can be turned off,
   and a red mode protects night vision.
 
-Slice 2, where to go tonight
+Later, where to go tonight (parked)
 
 - R9. A PEI map showing light pollution from measured data.
 - R10. Score each spot for tonight from light pollution, moonlight and cloud,
@@ -72,7 +82,7 @@ Slice 2, where to go tonight
 - R11. Say the best hours, not only the best place.
 - R12. Choosing a spot changes the sky to match how many stars it would show.
 
-Slice 3, star types
+Later, star types (parked)
 
 - R13. A small model predicts a star's type from its colour and brightness,
   trained on part of HYG and scored on stars it never saw.
@@ -170,17 +180,32 @@ Everywhere
 
 ## 7. Done means
 
-Slice 1b
-
-- The Quadrantid peak agrees with the IMO's published time to within 30
-  minutes, and planet dates agree with JPL's ephemeris to within a day.
-- Someone who has never seen the app can say, within a minute, one thing to
-  look at tonight and which way to face. Test this on a friend.
+Ticked only when there is proof.
 
 Slice 1
 
-- Positions of 5 bright stars, the Moon and 2 planets agree with an independent
-  source to within 0.1 degree, at 2 places and 2 dates.
-- Every edge case above that touches slice 1 has a test or a screenshot.
-- Tests pass, a fresh reviewer has read the diff against this spec, and the owner
-  has opened it on a phone.
+- [x] Positions of 5 bright stars, the Moon and 2 planets agree with an independent
+  source to within 0.1 degree, at 2 places and 2 dates. (`test/astro.test.js`)
+- [ ] Every edge case above that touches slice 1 has a test or a screenshot.
+- [ ] The owner has opened it on a phone.
+
+Slice 1b
+
+- [x] The Quadrantid peak agrees with the IMO's published time to within 30
+  minutes, and planet dates agree with JPL's ephemeris to within a day.
+  (`test/events.test.js`)
+- [ ] Someone who has never seen the app can say, within a minute, one thing to
+  look at tonight and which way to face. Test this on three friends, one on a phone.
+
+Slice 1d
+
+- [ ] The field runs at 30 frames a second or better on the owner's PC and a phone.
+
+## 8. Before anything new
+
+1. Every change reaches `main` through a pull request with passing tests
+   and a fresh review against this spec.
+2. `src/main.js` is split into small modules, one pull request each, with no
+   change in what the app does. Each part gets a test before it moves.
+3. The owner can explain each part before the next one starts.
+4. Three friends have used the app, and what confused them is written down.
