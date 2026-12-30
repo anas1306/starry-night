@@ -324,17 +324,22 @@ function moveBody(dt) {
     const k = calm.matches || state.tool ? 1 : 1 - Math.exp(-dt * 1.6), sum = state.aim.map((v, i) => v + (want[i] - v) * k), n = Math.hypot(...sum);
     if (n > 0.01) state.aim = sum.map((v) => v / n);
   }
-  const near = inField() && !state.path.length ? (state.seated ? 'Stand up' : atHand(state.at, state.view.az)?.use) : null;
+  const near = inField() && !state.path.length ? (state.seated ? 'Stand up' : atHand(state.at, state.view.az)?.use ?? (nearScope() ? 'Walk to the telescope' : '')) : null;
   const text = state.tool ? 'Step back' : near ?? '';
   if ($('use').textContent !== text) $('use').textContent = text;
 }
 
 /** What E or the button does: the thing in front of you, or stop doing what you are doing. */
+/** Close enough to the telescope to be offered a walk to it, so a newcomer always has a first thing to try. */
+const nearScope = () => Math.hypot(state.at.x - TOOLS[0].x, state.at.z - TOOLS[0].z) < 5;
+
 function useNearest() {
   if (state.tool) return lookThrough(null);
   if (state.seated) { state.seated = false; return undefined; }
   const tool = inField() && atHand(state.at, state.view.az);
-  return tool && use(tool);
+  if (tool) use(tool);
+  else if (inField() && nearScope()) { state.path = pathTo(state.at, TOOLS[0]); state.then = null; }
+  return undefined;
 }
 
 function use(tool) {
