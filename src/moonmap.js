@@ -6,8 +6,16 @@ const SEAS = [
   [-16, 33, 18], [17.5, 28, 11], [31, 8.5, 13], [59, 17, 8], [51, -8, 12], [35, -15, 5.5], [-17, -21, 11], [-39, -24, 6.5],
   [-23, -10, 6.5], [-57, 20, 17], [-52, 4, 13], [-44, 38, 9], [4, 13, 5], [-30, 56, 6], [-10, 57, 6], [10, 56, 6], [28, 54, 5], [-2, 3, 5], [-31, 12, 9],
 ];
-const RAYED = [[-11, -43, 1.6, 26], [-20, 9.6, 1.7, 13], [-38, 8, 0.6, 8], [-47.4, 23.7, 0.8, 5], [17, 16, 0.5, 4], [61, -9, 1.4, 10], [39, -21, 0.9, 5]];
-const DARK = [[-9.4, 51.6, 1.7], [-68, -5.5, 3.5]]; // Plato and Grimaldi
+const RAYED = [ // the fourth number is how far the bright rays reach
+  [-11.2, -43.3, 1.4, 26], // Tycho
+  [-20.1, 9.6, 1.55, 13], // Copernicus
+  [-38, 8.1, 0.5, 8], // Kepler
+  [-47.5, 23.7, 0.66, 5], // Aristarchus
+  [16, 16.3, 0.45, 4], // Menelaus
+  [61, -8.9, 2.2, 10], // Langrenus
+  [46.8, 16.1, 0.45, 5], // Proclus
+];
+const DARK = [[-9.4, 51.6, 1.7], [-68.4, -5.4, 2.9]]; // Plato and Grimaldi
 
 export function drawMoonMap(size = 2048) {
   const canvas = document.createElement('canvas'), w = size, h = size / 2, ctx = canvas.getContext('2d');

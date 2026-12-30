@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DOME, EDGE, TOOLS, blocked, hill, inside, pathTo, pointedAt, reachable, walk } from '../src/walk.js';
-import { addEntry, readLog, asText } from '../src/logbook.js';
-import { planetLook } from '../src/planets.js';
-import { bodiesAt } from '../src/astro.js';
+import { addEntry, asText, isDamaged, readLog, removeEntry } from '../src/logbook.js';
+import { lookFrom, planetLook } from '../src/planets.js';
+import { bodiesAt, skyMatrix } from '../src/astro.js';
 
 const run = (at, keys, az, seconds) => { let p = { ...at }; for (let i = 0; i < seconds * 60; i++) p = walk(p, keys, az, 1 / 60); return p; };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -71,7 +71,7 @@ test('F6: the logbook keeps entries, survives bad storage, and exports as text',
 
 test('F5: Jupiter’s moons and Saturn’s rings are where they should be', () => {
   const place = { lat: 46.238, lon: -63.131 }, date = new Date('2026-12-30T04:00:00Z');
-  const look = planetLook(date, place, bodiesAt(date, place));
+  const look = planetLook(date);
   // Farthest each moon can appear from Jupiter, in Jupiter radii.
   for (const [name, reach] of [['Io', 6.1], ['Europa', 9.7], ['Ganymede', 15.4], ['Callisto', 27]]) {
     const m = look.moons.find((x) => x.name === name);
@@ -97,4 +97,50 @@ test('F2: from anywhere in the field you can walk to every tool without getting 
     }
     assert.ok(near(at, tool), `${tool.id} from ${x}, ${z}`);
   }
+});
+
+test('F2: you can get up from the chair and walk to anything', () => {
+  const chair = TOOLS.find((t) => t.id === 'chair');
+  for (const tool of TOOLS) if (tool !== chair) {
+    let at = { x: chair.x, z: chair.z }, path = pathTo(at, tool);
+    const first = walk.toward(at, path, 0.05).at;
+    assert.ok(Math.hypot(first.x - at.x, first.z - at.z) > 0.01, `cannot leave for ${tool.id}`);
+    for (let t = 0; path.length && t < 40; t += 0.05) ({ at, path } = walk.toward(at, path, 0.05));
+    assert.ok(reachable(at, tool), tool.id);
+  }
+});
+
+test('F5: Jupiter’s moons go with Jupiter when you change place', () => {
+  const date = new Date('2026-12-30T04:00:00Z'), look = planetLook(date);
+  for (const place of [{ lat: 46.2, lon: -63.1 }, { lat: -33.9, lon: 18.4 }]) {
+    const jupiter = bodiesAt(date, place).find((b) => b.name === 'Jupiter').dir;
+    for (const m of lookFrom(look, skyMatrix(date, place), jupiter).moons) {
+      assert.ok(Math.hypot(...m.dir.map((v, i) => v - jupiter[i])) < 0.004, `${m.name} at ${place.lat}`);
+    }
+  }
+});
+
+test('F6: one bad page never hides, breaks or destroys the others', () => {
+  const box = new Map(), store = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  const page = (target) => ({ target, time: 1.7e12, place: 'Here', zone: 'America/Halifax', tool: 'Your eyes', where: '', note: '' });
+  addEntry(store, page('Vega'));
+  const good = JSON.parse(box.get('starry-night-log'));
+  box.set('starry-night-log', JSON.stringify([null, { ...good[0], zone: 'Not/AZone' }, ...good]));
+  assert.deepEqual(readLog(store).map((e) => e.target), ['Vega']);
+  assert.ok(isDamaged(store));
+  addEntry(store, page('Mars'));
+  assert.deepEqual(readLog(store).map((e) => e.target), ['Mars', 'Vega']);
+  assert.ok(!isDamaged(store));
+  const aside = [...box].filter(([k]) => k.startsWith('starry-night-log-damaged-'));
+  assert.equal(aside.length, 1);
+  assert.match(aside[0][1], /Not\/AZone/);
+});
+
+test('F6: removing a page removes that page, even if another tab added one', () => {
+  const box = new Map(), store = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  const page = (target) => ({ target, time: 1.7e12, place: 'Here', zone: 'America/Halifax' });
+  const shown = addEntry(store, page('Vega')).concat();
+  addEntry(store, page('Mars')); // the other tab
+  removeEntry(store, shown[0].id);
+  assert.deepEqual(readLog(store).map((e) => e.target), ['Mars']);
 });

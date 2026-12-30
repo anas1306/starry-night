@@ -98,8 +98,8 @@ matrix inversion.
 1. Work out the time: the real clock, a fast clock, or a chosen moment.
 2. `update()`: planet positions (only if a second has passed on the sky's
    clock), then the sky's matrix.
-3. `moveBody()`: take a step if a key is down or you are walking to something,
-   and turn the telescopes. Then `moveView()`: follow the selected thing, or drift after a drag. If nothing
+3. `moveView()`: follow the selected thing, or drift after a drag. Then `moveBody()`:
+   take a step if you are walking, and turn the telescopes. If nothing
    moved, every second frame stops here to save work.
 4. `sky.draw()`: one pass for the background, then lines, stars, planets, the
    Sun and Moon, and the ground on top, which hides what is below the horizon.
@@ -132,13 +132,14 @@ dome is drawn over the sky, with the slit left out. Names are drawn separately,
 so `blocked()` works out whether a line from your eye hits the wall or the dome.
 
 **What does the telescope do?** It narrows the view, from about 75 degrees to
-about one, and draws a round edge. `planets.js` then draws each planet at the
+about one, less for planets, and draws a round edge. `planets.js` then draws each planet at the
 size it really has from Earth that night, so Jupiter swells and shrinks over a
 year.
 
 **Where are my notes?** In this browser's own storage, under
 `starry-night-log`. Clearing the browser's data deletes them, so there is a
-button to save them as a text file.
+button to save them as a text file. If stored notes ever cannot be read, they are
+set aside under another name, not written over.
 
 **How do you know how big a star is?** We do not see it; we work it out. Its
 brightness and distance give its light output. Its colour gives its temperature,

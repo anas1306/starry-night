@@ -13,9 +13,9 @@ export const DOME = { x: -8, z: -9, radius: 2.8, wall: 1.9, door: 138, doorHalf:
 
 /** `y` is how high the thing is, `size` how big a target it makes, `solid` how close you can stand. */
 export const TOOLS = [
-  { id: 'scope', name: 'Telescope', use: 'Look through the telescope', x: 0, z: 0, y: 1.1, size: 0.8, solid: 0.6, fov: 1.2, about: 'about 40 times closer' },
-  { id: 'big', name: 'Observatory telescope', use: 'Look through the big telescope', x: DOME.x, z: DOME.z, y: 1.7, size: 1.1, solid: 0.8, fov: 0.35, about: 'about 150 times closer' },
-  { id: 'binoculars', name: 'Binoculars', use: 'Look through the binoculars', x: 2.35, z: -0.7, y: 0.85, size: 0.25, fov: 6.5, about: '10 times closer' },
+  { id: 'scope', name: 'Telescope', use: 'Look through the telescope', x: 0, z: 0, y: 1.1, size: 0.8, solid: 0.6, fov: 1.2 },
+  { id: 'big', name: 'Observatory telescope', use: 'Look through the big telescope', x: DOME.x, z: DOME.z, y: 1.7, size: 1.1, solid: 0.8, fov: 0.35 },
+  { id: 'binoculars', name: 'Binoculars', use: 'Look through the binoculars', x: 2.35, z: -0.7, y: 0.85, size: 0.25, fov: 5 },
   { id: 'log', name: 'Logbook', use: 'Open the logbook', x: 3.0, z: -0.7, y: 0.82, size: 0.25 },
   { id: 'lantern', name: 'Red lantern', use: 'Switch the lantern', x: 2.68, z: -0.95, y: 0.95, size: 0.16 },
   { id: 'chair', name: 'Reclining chair', use: 'Lie back and look up', x: -2.6, z: 0.6, y: 0.5, size: 0.7, solid: 0.5 },
@@ -76,6 +76,7 @@ walk.toward = (at, path, dt) => {
   for (const s of walls) {
     const sx = s.x - at.x, sz = s.z - at.z, ahead = sx * ux + sz * uz, side = sx * uz - sz * ux, room = s.solid + 0.35;
     if (Math.hypot(s.x - next.x, s.z - next.z) < 0.3) continue; // it is what we are walking to
+    if (Math.hypot(sx, sz) < s.solid - 0.01) continue; // you are in it, on the chair: settle() moves you out
     if (ahead > -0.2 && ahead < Math.min(far, room + 1.2) && Math.abs(side) < room) {
       const way = side > 0 ? -1 : 1; // pass on the nearer side
       const away = Math.hypot(sx, sz) || 1, push = Math.max(0, 1 - (away - s.solid) / 0.6);

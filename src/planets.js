@@ -3,7 +3,7 @@
 // planetLook() works it out; drawPlanets() paints it on the labels canvas.
 
 import { Body, GeoVector, JupiterMoons, MakeTime, RotationAxis } from '../vendor/astronomy.js';
-import { applyMatrix, skyMatrix } from './astro.js';
+import { applyMatrix } from './astro.js';
 
 const KM_PER_AU = 149597870.7;
 const RADIUS = { Mercury: 2440, Venus: 6052, Mars: 3396, Jupiter: 71492, Saturn: 60268, Uranus: 25559, Neptune: 24764 };
@@ -13,12 +13,12 @@ const BELTS = [[0.26, 0.09, '#a4754f'], [-0.24, 0.11, '#9c6b48'], [0.56, 0.04, '
 
 const unit = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
 
-/** Which way each planet's north pole points, in local axes, and Jupiter's moons. */
-export function planetLook(date, place) {
-  const time = MakeTime(date), m = skyMatrix(date, place), poles = {};
+/** Which way each planet's north pole points, and how far each moon is from Jupiter's middle. In star axes, so it holds for any place. */
+export function planetLook(date) {
+  const time = MakeTime(date), poles = {};
   for (const name of Object.keys(RADIUS)) {
     const { north } = RotationAxis(Body[name], time);
-    poles[name] = applyMatrix(m, [north.x, north.y, north.z]);
+    poles[name] = [north.x, north.y, north.z];
   }
   const j = GeoVector(Body.Jupiter, time, true), away = Math.hypot(j.x, j.y, j.z);
   // We see the moons as they were when their light left, half an hour or more ago.
@@ -26,13 +26,21 @@ export function planetLook(date, place) {
   const middle = unit([j.x, j.y, j.z]);
   const moons = ['Io', 'Europa', 'Ganymede', 'Callisto'].map((name) => {
     const s = then[name.toLowerCase()], v = unit([j.x + s.x, j.y + s.y, j.z + s.z]);
-    const apart = Math.hypot(...v.map((x, i) => x - middle[i])) * away * KM_PER_AU / RADIUS.Jupiter;
-    return { name, dir: applyMatrix(m, v), apart, behind: s.x * j.x + s.y * j.y + s.z * j.z > 0 };
+    const offset = v.map((x, i) => x - middle[i]);
+    const apart = Math.hypot(...offset) * away * KM_PER_AU / RADIUS.Jupiter;
+    return { name, offset, apart, behind: s.x * j.x + s.y * j.y + s.z * j.z > 0 };
   });
   // How far Saturn's north pole leans toward us. Below zero, we see the rings from the south.
-  const s = GeoVector(Body.Saturn, time, true), toSaturn = applyMatrix(m, unit([s.x, s.y, s.z])), pole = poles.Saturn;
+  const s = GeoVector(Body.Saturn, time, true), toSaturn = unit([s.x, s.y, s.z]), pole = poles.Saturn;
   const ringTilt = -Math.asin(pole[0] * toSaturn[0] + pole[1] * toSaturn[1] + pole[2] * toSaturn[2]) * 180 / Math.PI;
   return { poles, moons, ringTilt };
+}
+
+/** The same, in local axes, for how the sky is turned right now. The moons hang on Jupiter, so they cannot drift off it. */
+export function lookFrom(look, sky, jupiter) {
+  const poles = Object.fromEntries(Object.entries(look.poles).map(([name, v]) => [name, applyMatrix(sky, v)]));
+  const moons = look.moons.map((moon) => ({ ...moon, dir: unit(applyMatrix(sky, moon.offset).map((x, i) => x + jupiter[i])) }));
+  return { ...look, poles, moons };
 }
 
 /** The planet's width on screen in pixels is twice this. */

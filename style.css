@@ -122,6 +122,7 @@ input[type="checkbox"] { min-height: 0; width: 20px; height: 20px; margin: 0; ac
 .bare #unbare { display: block; }
 .close #guide { display: none; }
 .close #message { right: 350px; }
+.bare:not(.close) #use { display: none; }
 .bare header, .bare footer, .bare #guide, .bare #card, .bare #message { display: none; }
 
 #card {
@@ -194,6 +195,9 @@ footer {
   .actions { margin-top: 6px; }
   #use { bottom: auto; top: 68px; left: auto; right: 12px; transform: none; }
   .close #message { display: none; }
+  /* The card covers the lower half, so the target and the round edge both move up. See aim() in main.js. */
+  .close:not(.bare):has(#card:not([hidden])) #eyepiece { background: radial-gradient(circle closest-side at 50% 28%, transparent 96%, #000 99%); }
+  .close #card { max-height: 24dvh; }
   #card dl { margin-top: 6px; flex-flow: row wrap; gap: 2px 18px; }
   #card dl div { gap: 7px; }
   #place-button { max-width: 40vw; flex: none; }
