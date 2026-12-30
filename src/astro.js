@@ -11,7 +11,7 @@ import {
 
 const RAD = Math.PI / 180;
 const KM_PER_AU = 149597870.7;
-const BODIES = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
+const BODIES = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
 const RADIUS_KM = { Sun: 695700, Moon: 1737.4 };
 
 const observer = (place) => new Observer(place.lat, place.lon, 0);

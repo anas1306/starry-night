@@ -1,5 +1,7 @@
 // Reads the data files made by tools/build_data.py and searches them.
 
+import { SIGHTS } from './sights.js';
+
 const NONE = -32768; // the file's marker for "no colour measured"
 
 /**
@@ -31,16 +33,30 @@ const GREEK = {
   Tau: 'τ tau', Ups: 'υ upsilon', Phi: 'φ phi', Chi: 'χ chi', Psi: 'ψ psi', Ome: 'ω omega',
 };
 
-export const PLANETS = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
+export const PLANETS = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
 
 /** Lower case, no accents, single spaces: applied to names and to what is typed. */
-const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 
 /** Everything a person can search for or tap, as one list. */
-export function buildCatalogue(stars, names, constellations) {
+export function buildCatalogue(stars, names, constellations, messier = []) {
   const genitive = Object.fromEntries(constellations.map((c) => [c.id, c.gen]));
   const conName = Object.fromEntries(constellations.map((c) => [c.id, c.name]));
   const list = PLANETS.map((name) => ({ kind: 'body', name, keys: [name.toLowerCase()] }));
+  SIGHTS.forEach((s, order) => {
+    const [ra, dec] = s.at.map((v) => v * Math.PI / 180);
+    // Typed apostrophes are usually straight, so match with none at all.
+    list.push({ ...s, kind: 'sight', order, keys: [plain(s.name), ...(s.other ?? [])], dir: [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)] });
+  });
+  for (const [id, common, other, type, mag, size, ra, dec] of messier) {
+    if (id === 'M45' || id === 'M31') continue; // the Pleiades and Andromeda are already sights
+    const a = ra * Math.PI / 180, d = dec * Math.PI / 180;
+    list.push({
+      kind: 'deep', name: common || id, id, type, mag, size,
+      keys: [plain(id), plain(id.replace('M', 'messier ')), plain(common), plain(other)].filter(Boolean),
+      dir: [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)],
+    });
+  }
   const seen = new Set();
   for (const c of constellations) {
     if (seen.has(c.name)) continue; // Serpens is drawn in two halves

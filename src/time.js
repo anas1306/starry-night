@@ -37,7 +37,7 @@ export function fromLocalInput(text, zone) {
 }
 
 export const clock = (date, zone) =>
-  date.toLocaleTimeString('en-CA', { timeZone: zone, hour: 'numeric', minute: '2-digit' });
+  date.toLocaleTimeString('en-CA', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).replace(/\s?([ap])\.?m\.?/i, ' $1m');
 
 export const day = (date, zone) =>
   date.toLocaleDateString('en-CA', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });

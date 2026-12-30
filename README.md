@@ -1,7 +1,7 @@
 # Starry Night
 
-The real sky above any place and time, in the browser. The plan is one app that
-also says where on PEI to go tonight and what kind of star you are looking at.
+The real sky above any place and time, in the browser, with what is worth looking
+at tonight and what is coming up. The plan is one app that also says where on PEI to go tonight and what kind of star you are looking at.
 See [SPEC.md](SPEC.md) for the plan and
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) for a tour of the code.
 
@@ -29,5 +29,7 @@ The script's first lines say which files it needs.
   [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn, BSD 3-Clause.
 - Sun, Moon and planets: [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross, MIT.
 - Lettering: Alegreya and Alegreya Sans by Juan Pablo del Peral, SIL Open Font License.
+- Meteor showers: International Meteor Organization, [2027 calendar](https://imo.net/files/meteor-shower/cal2027.pdf).
+- Online search: [Wikidata](https://www.wikidata.org), CC0.
 - Drawing: [Three.js](https://threejs.org), MIT.
 - Licence texts are in `vendor/licenses`.

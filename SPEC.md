@@ -20,6 +20,7 @@ darker spot on the map and the sky changes to what you would see from there.
 In, one slice at a time:
 
 - Slice 1, the sky: R1 to R8
+- Slice 1b, tonight and events: R18 to R21, from feedback on slice 1
 - Slice 2, where to go tonight: R9 to R12
 - Slice 3, star types: R13 to R15
 
@@ -34,10 +35,13 @@ best reason to make a phone app later, so nothing here should block it.
 | Stars | HYG v4.1 | position, brightness, colour, distance, spectral type; CC BY-SA |
 | Constellation lines, names, Milky Way outline | d3-celestial | BSD-3 |
 | Sun, Moon, planets | astronomy-engine | computed in the browser; MIT |
+| Meteor showers | International Meteor Organization, 2027 calendar | peak position of the Sun, so it works for any year |
+| Online search | Wikidata | public domain (CC0), no key, callable from a browser; SIMBAD refuses calls from web pages |
 | Light pollution | David Lorenz's atlas | slice 2; check reuse terms before publishing |
 | Cloud forecast | Open-Meteo | slice 2; free, no key, non-commercial |
 
-No personal data is collected. Location stays in the browser.
+No personal data is collected. Location stays in the browser. An online search
+sends only the typed name to Wikidata.
 
 ## 5. Requirements
 
@@ -71,6 +75,31 @@ Slice 3, star types
 - R14. Tapping a star shows the prediction beside the catalogue's answer.
 - R15. Change a star's colour and brightness and watch the type change.
 
+Slice 1b, tonight and events
+
+Feedback on slice 1: it looked good but did not say what to do, and the January 3
+meteor shower was missing.
+
+- R18. The app opens with a short guide to the chosen night: is it worth going
+  out, and the few best things to see, in plain words, with when and which way
+  to look. Choosing one takes the sky there and explains what you are seeing.
+- R19. Show astronomical events for that night and the next three months:
+  major meteor showers, eclipses visible from the place, full and new Moon,
+  planets at their best, planets passing close, solstices and equinoxes.
+  Choosing one jumps to it.
+- R22. Search the built-in list first: the Sun, Moon, planets, Pluto, 41,000
+  stars, constellations, Messier objects and famous sights, all offline. If
+  nothing matches, offer to look the name up online. If the name itself holds a
+  position, as survey names like "ZTF J203349.8+322901.1" do, use it when the
+  online answer has none or there is no connection. Nothing typed leaves the
+  browser until the person asks for the online search.
+- R23. Every object says what it takes to see it: eyes, binoculars or a telescope.
+- R20. During a meteor shower, draw meteors streaking away from the shower's
+  true centre, at a rate that follows the real one. When the shower is
+  selected they are sped up, and the card says so.
+- R21. Give a meteor rate for this place and hour, not the headline figure,
+  which assumes a perfect sky with the shower's centre overhead.
+
 Everywhere
 
 - R16. Smooth: 60 frames a second on a recent phone, never below 30.
@@ -85,10 +114,18 @@ Everywhere
   (proposed) Typed coordinates use whole hours from Greenwich by longitude,
   unless this computer's own zone is within two hours of that.
 - No WebGL: say what is wrong, not a blank page.
+- Online search fails, finds nothing, or finds something that is not in the sky: say which.
 - Cloud forecast unavailable: score without it and say so. Never guess.
 - Stars with no measured distance or colour: say "not measured".
 
 ## 7. Done means
+
+Slice 1b
+
+- The Quadrantid peak agrees with the IMO's published time to within 30
+  minutes, and planet dates agree with JPL's ephemeris to within a day.
+- Someone who has never seen the app can say, within a minute, one thing to
+  look at tonight and which way to face. Test this on a friend.
 
 Slice 1
 

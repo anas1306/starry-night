@@ -2,7 +2,7 @@
 // A name is skipped if it would touch one already drawn.
 
 import { applyMatrix } from './astro.js';
-import { direction, project } from './projection.js';
+import { direction, pixelScale, project } from './projection.js';
 
 const COMPASS = [['North', 0], ['North-east', 45], ['East', 90], ['South-east', 135], ['South', 180], ['South-west', 225], ['West', 270], ['North-west', 315]];
 const SANS = '"Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif', SERIF = 'Alegreya, Georgia, serif';
@@ -18,7 +18,7 @@ export function createLabels(canvas) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     },
 
-    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, selected }) {
+    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, selected, radiants, meteors, smudges }) {
       ctx.clearRect(0, 0, width, height);
       const taken = [];
       const at = (dir) => project(dir, matrix, view.fov, width, height);
@@ -39,8 +39,48 @@ export function createLabels(canvas) {
         ctx.shadowBlur = 0;
       };
 
+      // Galaxies, nebulae and clusters: soft glows, at their true size.
+      const pixel = pixelScale(view.fov, width, height);
+      for (const s of smudges) {
+        const p = at(applyMatrix(sky, s.dir)), r = Math.max(3, s.size / 60 / 2 * Math.PI / 180 * pixel);
+        if (p.behind || p.x < -r || p.y < -r || p.x > width + r || p.y > height + r) continue;
+        const strong = Math.min(0.42, 0.10 * (limit - s.mag));
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+        g.addColorStop(0, show.red ? `rgba(255,90,77,${strong})` : `rgba(206,212,238,${strong})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
+      }
+
+      ctx.lineCap = 'round';
+      for (const { path, age, bright } of meteors) {
+        // The head runs along the path and the tail follows, fading at the end.
+        const head = Math.min(1, age * 1.6), tail = Math.max(0, age * 1.6 - 0.7), fade = Math.min(1, (1 - age) * 3) * bright;
+        const point = (f) => {
+          const k = Math.min(3, Math.floor(f * 4)), t = f * 4 - k;
+          return at(path[k].map((v, i) => v + (path[k + 1][i] - v) * t));
+        };
+        const a = point(tail), b = point(head);
+        if (a.behind || b.behind) continue;
+        const g = ctx.createLinearGradient(a.x, a.y, b.x + 0.01, b.y);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, show.red ? `rgba(255,90,77,${fade})` : `rgba(240,246,255,${fade})`);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 1 + bright * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+
       if (selected) {
         const p = at(selected.now);
+        if (selected.faint && !p.behind) { // too dim to draw as a star, so mark the spot
+          ctx.fillStyle = colour('#ffb59a');
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 1.8, 0, 7);
+          ctx.fill();
+        }
         if (!p.behind) {
           ctx.strokeStyle = colour('#ffb59a');
           ctx.lineWidth = 1.75;
@@ -56,6 +96,9 @@ export function createLabels(canvas) {
       for (const [name, az] of COMPASS) {
         const main = az % 90 === 0;
         write(name, direction(az, 0), { font: `${main ? 700 : 400} ${main ? 18 : 15}px ${SANS}`, fill: main ? '#ece8f2' : '#a6acc6', dy: 24, align: 'center' });
+      }
+      for (const r of radiants) {
+        if (r.name !== selected?.name) write(`${r.name} come from here`, applyMatrix(sky, r.dir), { font: `500 16px ${SANS}`, fill: '#ffb59a', align: 'center' });
       }
       if (!show.names) return;
 

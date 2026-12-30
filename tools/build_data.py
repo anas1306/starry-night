@@ -1,7 +1,7 @@
 """Turn the public source files into the small files the page loads.
 
 Usage: python3 tools/build_data.py SOURCE_DIR
-SOURCE_DIR holds hygdata_v41.csv (HYG) and lines.json, cons.json, mw.json
+SOURCE_DIR holds hygdata_v41.csv (HYG) and lines.json, cons.json, mw.json, messier.json
 (d3-celestial). Needs numpy and pillow.
 """
 import csv, json, math, pathlib, sys
@@ -48,6 +48,17 @@ for f in names:
     cons.append({"id": f["id"], "name": p["la"].replace("Maior", "Major"), "en": p["en"], "gen": GENITIVE.get(p["gen"], p["gen"]),
                  "rank": int(p["rank"]), "at": f["geometry"]["coordinates"], "lines": lines.get(f["id"], [])})
 json.dump(cons, open(out / "constellations.json", "w"), ensure_ascii=False, separators=(",", ":"))
+
+# Messier objects: name, common name, type, brightness, size in arcminutes.
+TYPES = {"snr": "Supernova remnant", "gc": "Globular star cluster", "oc": "Open star cluster", "en": "Nebula", "rn": "Nebula",
+         "bn": "Nebula", "sfr": "Nebula", "pn": "Planetary nebula", "cn": "Cluster with nebula", "dso": "Star group"}
+deep = []
+for f in json.load(open(src / "messier.json"))["features"]:
+    p = f["properties"]
+    size = [float(v) for v in str(p["dim"]).replace("'", "").split("x") if v]
+    deep.append([p["name"], p["alt"], p["desig"], TYPES.get(p["type"], "Galaxy" if p["type"][0] in "gs ie" else "Star group"),
+                 float(p["mag"]), size[0] if size else 0, *f["geometry"]["coordinates"]])
+json.dump(deep, open(out / "messier.json", "w"), ensure_ascii=False, separators=(",", ":"))
 
 # Milky Way: five nested brightness outlines, blurred into one soft map.
 # x = right ascension 0..360, y = declination +90..-90.

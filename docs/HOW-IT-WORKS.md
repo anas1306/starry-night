@@ -1,7 +1,39 @@
 # How it works
 
 A tour for someone who wants to change the code or explain it. Read it with the
-files open. About 1,700 lines are ours; `vendor/` is other people's.
+files open. `vendor/` is other people's code; everything else is ours.
+
+## What is it trying to do?
+
+**The app** answers one question: what can I see from where I am, and when? You
+give it a place and a time. It works out where everything in the sky is, draws
+that, and tells you what is worth going outside for.
+
+**The code** does that in three steps, and nearly every file belongs to one:
+
+1. **Work out.** Given a place and a time, where is each thing, how dark is the
+   sky, and what is happening? (`astro`, `events`, `guide`, `lookup`)
+2. **Draw.** Turn those answers into pixels. (`projection`, `sky`, `shaders`,
+   `labels`, `meteors`, `night`)
+3. **Listen.** Notice drags, taps and typing, change the place, time or view,
+   and go back to step 1. (`main`, `panel`)
+
+Step 1 never touches the page, which is why Node can test it.
+
+## Your first fifteen minutes
+
+1. Run it (`npm start`) and press **+ day** a few times. Watch the sky and the
+   strip change.
+2. Open `src/main.js` and find `const state = {`. Everything you just changed is
+   in there. The whole app is a picture of that one object.
+3. Find `function frame(`. It runs about 60 times a second and redraws the
+   picture from `state`. Nothing else draws.
+4. Follow one click. Search `$('later').onclick`: it calls `shift(1)`, which
+   calls `setTime()`, which changes `state.time`. It draws nothing. The next
+   `frame()` sees the new time and the sky moves.
+5. In VS Code, put a breakpoint in `setTime()`, press F5, and click **+ day**.
+
+If you can explain step 4 to someone, you understand the design.
 
 ## The one idea
 
@@ -41,6 +73,12 @@ matrix inversion.
 | `src/shaders.js` | The programs that run on the graphics card. |
 | `src/labels.js` | Names, on a second canvas above the first. |
 | `src/night.js` | The noon-to-noon strip at the bottom. |
+| `src/events.js` | When showers, eclipses, full Moons and the rest happen. |
+| `src/guide.js` | Picks what is worth looking at tonight, and words it. |
+| `src/sights.js` | Famous sights and their descriptions. Plain data. |
+| `src/lookup.js` | Asks Wikidata about things the built-in list lacks. |
+| `src/meteors.js` | Which way each shooting star goes. |
+| `src/panel.js` | Builds the guide's list on the page. |
 | `src/time.js` | Time zones. |
 | `src/places.js` | The place list, and reading typed coordinates. |
 | `tools/build_data.py` | Turns the public source files into `data/`. |
@@ -80,13 +118,30 @@ natural, twilight and moon light, then turns that total into the faintest star a
 eye can see. The shader hides anything fainter. Light pollution will be one
 more number in the same sum, which is how the map will change the sky.
 
+**How does it know when a meteor shower peaks?** A shower happens when the Earth
+crosses a trail of dust, at the same point of its orbit each year. So
+`showerPeak()` stores that point, not a date, and searches for the moment the
+Earth gets there. For the January 2027 Quadrantids it lands within ten minutes
+of the International Meteor Organization's figure.
+
+**Why does it say 20 meteors an hour when the news says 80?** The 80 assumes a
+perfect sky with the shower's centre overhead. `meteorsPerHour()` corrects for
+the centre's real height, the Moon, and the hours since the peak. How fast each
+shower fades is our own rough figure, so treat the result as a guide.
+
+**Why Wikidata for the online search?** A web page may only read from sites that
+allow it. SIMBAD, the astronomers' database, does not; Wikidata does, needs no
+key, and is free to reuse. `lookUp()` also reads positions out of survey names,
+so "ZTF J203349.8+322901.1" works offline.
+
 **What does magnitude mean?** Brightness, backwards: smaller is brighter. Five
 magnitudes is exactly 100 times. The dark-sky limit for an eye is about 6.5.
 
 **Why does the Moon's test need "topocentric"?** The Moon is close enough that
 where you stand on Earth shifts it by up to a degree. See `bodiesAt()`.
 
-**Which parts are not real?** The skyline and trees are invented, the Moon's
+**Which parts are not real?** Meteors are placed at random, and sped up when you
+select a shower. The skyline and trees are invented, the Moon's
 dark patches are a rough sketch, and the fine texture in the Milky Way is noise
 laid over a real outline. Below a certain size the Sun and Moon are drawn larger
 than life so you can find them.

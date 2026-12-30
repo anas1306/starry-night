@@ -3,8 +3,13 @@
 
 import { applyMatrix, bodiesAt, isUp, limitingMagnitude, moonPhase, riseSet, skyMatrix, temperature, toAltAz } from './astro.js';
 import { buildCatalogue, readStars, search } from './catalogue.js';
+import { eventsBetween, meteorsPerHour, nearestPeak, SHOWERS } from './events.js';
+import { aboutSight, bestForBody, bestForShower, compass, howToSee, inFists, noteFor, tonight } from './guide.js';
 import { createLabels } from './labels.js';
+import { lookUp } from './lookup.js';
+import { createMeteors } from './meteors.js';
 import { drawNight, nextDark, sampleNight, sampleObject } from './night.js';
+import { foldGuide, showGuide } from './panel.js';
 import { PLACES, parseAngle, zoneFor } from './places.js';
 import { clampView, pixelScale, project, unproject, viewMatrix } from './projection.js';
 import { createSky } from './sky.js';
@@ -23,10 +28,13 @@ const state = {
   goal: null,        // a view we are turning toward
   spin: { az: 0, alt: 0 }, // drift left over from a drag
   selected: null,
+  note: '',          // why the selected thing is worth a look tonight
   show: { lines: true, names: true, milky: true, ground: true, red: false },
 };
 
-let sky, labels, stars, catalogue, namedStars, constellations;
+let sky, labels, stars, catalogue, namedStars, constellations, deepSky;
+const meteors = createMeteors();
+let guideKey = '';
 let width = 1, height = 1, dpr = 1;
 let bodies = [], bodiesTime = NaN, matrix, skyNow, limit = 0;
 let night, nightKey = '', track = null, stripKey = '';
@@ -115,8 +123,9 @@ function whereIs(o) {
   return o.kind === 'body' ? bodies.find((b) => b.name === o.name).dir : applyMatrix(skyNow, o.dir);
 }
 
-function select(object, { turn = false } = {}) {
+function select(object, { turn = false, note = '', fov } = {}) {
   state.selected = object;
+  state.note = note;
   track = null;
   stripKey = '';
   $('card').hidden = !object;
@@ -126,20 +135,22 @@ function select(object, { turn = false } = {}) {
   if (turn) {
     const { alt, az } = toAltAz(whereIs(object));
     state.spin = { az: 0, alt: 0 };
-    state.goal = { az, alt, fov: Math.min(state.view.fov, object.kind === 'constellation' ? 60 : 45) };
+    state.goal = { az, alt, fov: fov ?? Math.min(state.view.fov, object.kind === 'constellation' ? 60 : 45) };
     if (calm.matches) { state.view = clampView(state.goal); state.goal = null; }
   }
 }
 
-const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const PHASES = ['New', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
+
+const DARK_SKY = 6.5; // the faintest star an eye can see far from town, with no Moon
 
 function describe(o, date) {
   const facts = [];
-  let kind = '';
+  let kind = '', about = state.note;
   if (o.kind === 'body') {
     const b = bodies.find((x) => x.name === o.name);
-    kind = { Sun: 'Our star', Moon: 'Our moon' }[o.name] ?? 'Planet';
+    kind = { Sun: 'Our star', Moon: 'Our moon' }[o.name] ?? (o.name === 'Pluto' ? 'Dwarf planet' : 'Planet');
+    about ||= noteFor(o.name);
     facts.push(['Magnitude', b.mag.toFixed(1)]);
     facts.push(['Distance', o.name === 'Moon' ? `${Math.round(b.au * 149597870.7 / 100) * 100} km`.replace(/\B(?=(\d{3})+ )/, ',') : `${b.au.toFixed(2)} au`]);
     if (o.name === 'Moon') facts.push(['Phase', PHASES[Math.round(moonPhase(date) / 45) % 8]]);
@@ -151,10 +162,28 @@ function describe(o, date) {
     facts.push(['Distance', o.dist ? `${o.dist < 100 ? o.dist.toFixed(1) : Math.round(o.dist).toLocaleString('en-CA')} ly` : 'Not measured']);
     facts.push(['Surface', kelvin ? `about ${(Math.round(kelvin / 100) * 100).toLocaleString('en-CA')} K` : 'Not measured']);
     facts.push(['Type', o.spectrum || 'Not listed']);
+  } else if (o.kind === 'shower') {
+    const rate = meteorsPerHour(o, date, toAltAz(whereIs(o)).alt, limit), peak = nearestPeak(o, date), zone = state.place.zone;
+    kind = 'Meteor shower';
+    about ||= 'The ring marks the point the meteors stream away from. They can appear anywhere in the sky.';
+    facts.push(['Peak', `${clock(peak, zone)}, ${day(peak, zone).replace(/,? \d{4}$/, '')}`]);
+    facts.push(['At this moment', rate < 1 ? 'Fewer than 1 an hour' : `About ${Math.round(rate)} an hour`]);
+    facts.push(['Dust from', o.from]);
+  } else if (o.kind === 'sight') {
+    kind = 'Famous sight';
+    about ||= aboutSight(o, state.place);
+  } else if (o.kind === 'deep' || o.kind === 'online') {
+    kind = o.kind === 'deep' ? [o.type, o.name !== o.id && o.id].filter(Boolean).join(', ') : 'Found online';
+    about ||= o.about ?? '';
+    facts.push(['Magnitude', o.mag === null ? 'Not listed' : o.mag.toFixed(1)]);
+    if (o.dist) facts.push(['Distance', o.dist >= 1e6 ? `${(o.dist / 1e6).toLocaleString('en-CA', { maximumSignificantDigits: 3 })} million ly` : `${o.dist < 100 ? o.dist.toFixed(1) : Math.round(o.dist).toLocaleString('en-CA')} ly`]);
+    if (o.spectrum) facts.push(['Type', o.spectrum]);
   } else {
     kind = o.english === o.name ? 'Constellation' : `Constellation, “${o.english}”`;
   }
-  return { kind, facts };
+  const mag = o.kind === 'body' ? bodies.find((x) => x.name === o.name).mag : o.mag;
+  if (typeof mag === 'number' && o.name !== 'Sun' && o.name !== 'Moon') facts.push(['To see it', howToSee(mag, DARK_SKY)]);
+  return { kind, facts, about };
 }
 
 function refreshCard() {
@@ -162,14 +191,13 @@ function refreshCard() {
   if (!o || !sky) return;
   update();
   const date = new Date(state.time), zone = state.place.zone;
-  const { kind, facts } = describe(o, date);
+  const { kind, facts, about } = describe(o, date);
   const { alt, az } = toAltAz(whereIs(o)), body = bodies.find((b) => b.name === o.name), up = isUp(body ?? o, alt);
   const { rise, set, always } = riseSet(o, date, state.place);
-  const compass = COMPASS[Math.round(az / 45) % 8];
 
   // A rise or set can fall on the next day, so say which day when it does.
   const when = (t) => (day(t, zone) === day(date, zone) ? clock(t, zone) : `${clock(t, zone)}, ${day(t, zone).split(',')[0]}`);
-  if (always) {
+  if (o.kind === 'shower') { /* the peak matters, not when the radiant rises */ } else if (always) {
     facts.push(['Rise and set', o.kind === 'body'
       ? (always === 'up' ? 'Up all day' : 'Down all day')
       : (always === 'up' ? 'Never sets here' : 'Never rises here')]);
@@ -179,9 +207,11 @@ function refreshCard() {
   }
   $('card-name').textContent = o.name;
   $('card-kind').textContent = kind;
-  $('card-where').textContent = up ? `${Math.round(alt)}° up in the ${compass}`
-    : always === 'down' ? `Below the horizon in the ${compass}`
+  $('card-where').textContent = up ? `Look ${compass(az)}, ${inFists(alt)}`
+    : always === 'down' ? `Below the horizon in the ${compass(az)}`
       : `Below the horizon. Rises ${rise ? when(rise) : 'later than tomorrow'}`;
+  $('card-about').textContent = about;
+  $('card-source').textContent = o.kind === 'shower' ? 'Meteors are sped up here so you can see the pattern.' : o.source ? `Details from ${o.source}.` : '';
   $('card-facts').replaceChildren(...facts.map(([k, v]) => {
     const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = k;
@@ -204,6 +234,7 @@ function pick(px, py, touch) {
     if (!p.behind && d < slack && score < bestScore) { best = object; bestScore = score; }
   };
   for (const b of bodies) if (b.name === 'Sun' || b.name === 'Moon' || b.mag < zoomedLimit()) consider(catalogue.find((o) => o.name === b.name), b.dir, b.mag - 3, discSize(b));
+  for (const o of deepSky) if (o.mag < zoomedLimit()) consider(o, applyMatrix(skyNow, o.dir), o.mag);
   for (const o of catalogue) {
     if (o.kind !== 'star') continue;
     if (o.mag > zoomedLimit()) break; // brightest first
@@ -289,18 +320,73 @@ function frame(ms) {
   update();
   const date = new Date(state.time), { view, show, selected } = state;
   const deep = zoomedLimit();
+  const active = SHOWERS.map((s) => ({ shower: s, rate: meteorsPerHour(s, date, toAltAz(applyMatrix(skyNow, s.dir)).alt, limit) })).filter((a) => a.rate >= 3 || (a.shower === selected && a.rate > 0));
   sky.draw({
     skyMatrix: skyNow, view, matrix, bodies, limit: deep, naked: limit, show, seconds: calm.matches ? 0 : ms / 1000, twinkle: !calm.matches,
   });
   labels.draw({
     view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: limit, spread: spread(), show,
-    selected: selected && { name: selected.name, now: whereIs(selected), reach: ringSize(selected) },
+    selected: selected && { name: selected.name, now: whereIs(selected), reach: ringSize(selected), faint: selected.kind === 'online' || selected.name === 'Pluto' },
+    radiants: active.map((a) => a.shower), smudges: deepSky.filter((o) => o.mag < deep - 0.5),
+    meteors: stepMeteors(dt, active),
   });
   drawStrip(date);
+  drawGuide();
 }
 
 /** Radius on screen, in pixels. Zero for planets, which are points here. */
 const discSize = (b) => b.radius * Math.PI / 180 * pixelScale(state.view.fov, width, height);
+
+/** Real showers are slow: one every minute or two. A selected shower is sped up, and its card says so. */
+function stepMeteors(dt, active) {
+  const top = active.sort((a, b) => (b.shower === state.selected) - (a.shower === state.selected) || b.rate - a.rate)[0];
+  if (!top || calm.matches) return meteors.step(dt, 0, null);
+  const clockSpeed = state.playing ? Number($('speed').value) : 1;
+  const real = top.rate / 3600 * clockSpeed;
+  const perSecond = Math.min(4, top.shower === state.selected ? Math.max(real, 0.5 + top.rate / 60) : real);
+  const aim = () => unproject(Math.random() * width, Math.random() * height, matrix, state.view.fov, width, height);
+  return meteors.step(dt, perSecond, applyMatrix(skyNow, top.shower.dir), aim);
+}
+
+/** Refills the guide when the night or place changes, but not on every day that flies past in fast play. */
+function drawGuide() {
+  if (nightKey === guideKey || state.playing) return;
+  guideKey = nightKey;
+  const { place } = state, now = Date.now();
+  const events = eventsBetween(night.start, new Date(+night.start + 92 * 86400000), place)
+    .map((event) => ({ event, night: noonsAround(event.time, place.zone)[0] }))
+    .filter((e) => e.event.kind !== 'shower' || +e.night !== +night.start); // tonight's shower leads the list above
+  showGuide({
+    night, place, events, advice: tonight(night, place, catalogue), isTonight: now >= night.start && now < night.end,
+    onSight: (item) => goTo(item.time, catalogue.find((o) => o.kind === item.object.kind && o.name === item.object.name) ?? item.object, item.about, item.fov),
+    onEvent: goToEvent,
+  });
+}
+
+function goTo(time, object, note, fov) {
+  setPlaying(false);
+  setTime(+time);
+  select(object, { turn: true, note, fov });
+}
+
+function goToEvent(event) {
+  const { place } = state, itsNight = sampleNight(event.time, place);
+  if (event.kind === 'shower') {
+    const item = tonight(itsNight, place, catalogue).items.find((i) => i.object === event.shower);
+    const best = item ?? bestForShower(event.shower, itsNight, place);
+    goTo(best?.time ?? event.time, event.shower, item?.about ?? 'The Moon, the hour or the low angle spoils this one from here, so expect only a few meteors.', 110);
+  } else if (event.target) {
+    // Eclipses are about the exact moment. The rest are about a good view that night.
+    const exact = event.kind === 'lunar' || event.kind === 'solar';
+    const best = exact ? null : bestForBody(event.target, itsNight, place);
+    goTo(best?.time ?? event.time, catalogue.find((o) => o.name === event.target), event.about, exact ? 12 : 45);
+  } else {
+    setPlaying(false);
+    select(null);
+    setTime(+(nextDark(itsNight.start, place) ?? event.time));
+    say(`${event.title}. ${event.about}`);
+  }
+}
 
 function ringSize(o) {
   if (o.kind === 'constellation') return 26;
@@ -436,7 +522,18 @@ function listenToTime() {
 
 function listenToSearch() {
   const box = $('search'), list = $('results');
-  let found = [], active = 0;
+  let found = [], active = 0, status = '';
+  // Not in the built-in list, so ask Wikidata. Only when asked to: this sends the name out.
+  const online = async () => {
+    const asked = box.value;
+    status = 'Looking online…';
+    render();
+    const { object, problem } = await lookUp(asked);
+    if (box.value !== asked) return; // they typed something else meanwhile
+    if (object) { choose(object); return; }
+    status = problem === 'offline' ? 'Could not reach the online database. The built-in list still works.' : 'Nothing by that name with a place in the sky. Check the spelling.';
+    render();
+  };
   const close = () => { list.hidden = true; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
   const choose = (o) => { select(o, { turn: true }); box.value = ''; close(); $('sky').focus({ preventScroll: true }); };
   const render = () => {
@@ -445,26 +542,30 @@ function listenToSearch() {
       li.id = `result-${i}`;
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', i === active);
-      small.textContent = o.kind === 'constellation' ? 'Constellation' : o.kind === 'body' ? ({ Sun: 'Star', Moon: 'Moon' }[o.name] ?? 'Planet') : o.proper && o.formal ? o.formal : 'Star';
+      small.textContent = o.kind === 'sight' ? 'Famous sight' : o.kind === 'deep' ? o.type : o.kind === 'constellation' ? 'Constellation' : o.kind === 'body' ? ({ Sun: 'Star', Moon: 'Moon', Pluto: 'Dwarf planet' }[o.name] ?? 'Planet') : o.proper && o.formal ? o.formal : 'Star';
       li.append(o.name, small);
       li.onpointerdown = (e) => { e.preventDefault(); choose(o); };
       return li;
     });
     if (!found.length) {
       const li = document.createElement('li');
-      li.textContent = 'Nothing by that name. Try Vega, Mars or Orion.';
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', 'true');
+      li.id = 'result-0';
+      li.textContent = status || `Look up “${box.value.trim()}” online`;
+      if (!status) li.onpointerdown = (e) => { e.preventDefault(); online(); };
       items.push(li);
     }
     list.replaceChildren(...items);
     list.hidden = !box.value.trim();
     box.setAttribute('aria-expanded', String(!list.hidden));
-    if (found.length) box.setAttribute('aria-activedescendant', `result-${active}`);
-    else box.removeAttribute('aria-activedescendant');
+    box.setAttribute('aria-activedescendant', `result-${active}`);
   };
-  box.addEventListener('input', () => { found = search(catalogue, box.value, 6); active = 0; render(); });
+  box.addEventListener('input', () => { found = search(catalogue, box.value, 6); active = 0; status = ''; render(); });
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { box.value = ''; close(); return; }
-    if (!found.length || list.hidden) return;
+    if (list.hidden) return;
+    if (!found.length) { if (e.key === 'Enter' && !status) { e.preventDefault(); online(); } return; }
     if (e.key === 'Enter') { e.preventDefault(); choose(found[active]); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -492,6 +593,7 @@ function listenToPanels() {
     };
   }
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanels(); });
+  $('guide-fold').onclick = () => foldGuide($('guide-body').hidden);
   $('close').onclick = () => { select(null); $('sky').focus({ preventScroll: true }); };
 
   $('preset').append(new Option('Somewhere else', ''), ...PLACES.map((p, i) => new Option(p.name, i)));
@@ -537,13 +639,14 @@ async function load(path, how) {
 }
 
 async function start() {
-  const [bin, names, figures] = await Promise.all([
-    load('../data/stars.bin', 'arrayBuffer'), load('../data/star-names.json', 'json'), load('../data/constellations.json', 'json'),
+  const [bin, names, figures, messier] = await Promise.all([
+    load('../data/stars.bin', 'arrayBuffer'), load('../data/star-names.json', 'json'), load('../data/constellations.json', 'json'), load('../data/messier.json', 'json'),
   ]);
   stars = readStars(bin);
-  catalogue = buildCatalogue(stars, names, figures);
+  catalogue = buildCatalogue(stars, names, figures, messier);
   namedStars = catalogue.filter((o) => o.kind === 'star' && (o.proper || o.formal));
   constellations = catalogue.filter((o) => o.kind === 'constellation');
+  deepSky = catalogue.filter((o) => o.kind === 'deep' || o.name === 'Andromeda Galaxy');
   try {
     sky = createSky($('sky'), { stars, constellations: figures, milkyWayUrl: new URL('../data/milkyway.png', import.meta.url).href });
   } catch (error) {

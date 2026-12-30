@@ -21,7 +21,7 @@
 <header>
   <button id="place-button" aria-expanded="false" aria-controls="place-panel"></button>
   <div id="search-box">
-    <input id="search" type="search" placeholder="Find a star or planet" aria-label="Find a star, planet or constellation" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results">
+    <input id="search" type="search" placeholder="Search the sky" aria-label="Find a star, planet or constellation" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results">
     <ul id="results" role="listbox" aria-label="Results" hidden></ul>
   </div>
   <button id="view-button" aria-expanded="false" aria-controls="view-panel">Show</button>
@@ -48,6 +48,21 @@
   <label><input type="checkbox" id="show-red"> Red night mode</label>
 </div>
 
+<section id="guide" aria-labelledby="guide-title">
+  <button id="guide-fold" aria-expanded="true" aria-controls="guide-body">
+    <span id="guide-title">Tonight</span>
+    <svg viewBox="0 0 20 20" width="18" height="18"><path d="M4 7l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div id="guide-body">
+    <p id="guide-summary"></p>
+    <h2>Worth looking at</h2>
+    <ul id="guide-items"></ul>
+    <h2>Coming up</h2>
+    <ul id="guide-events"></ul>
+    <p class="hint">Pick anything to go there. Drag the sky to look around, and drag the strip at the bottom to move through the night. A fist at arm’s length is about 10° of sky.</p>
+  </div>
+</section>
+
 <aside id="card" aria-label="Details" hidden>
   <button id="close" aria-label="Close details">
     <svg viewBox="0 0 20 20" width="20" height="20"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -55,7 +70,9 @@
   <h2 id="card-name"></h2>
   <p id="card-kind"></p>
   <p id="card-where"></p>
+  <p id="card-about"></p>
   <dl id="card-facts"></dl>
+  <p id="card-source"></p>
 </aside>
 </main>
 
