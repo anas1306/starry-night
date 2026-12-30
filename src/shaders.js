@@ -6,6 +6,7 @@ const COMMON = /* glsl */ `
   uniform mat3 uView;    // local axes -> camera axes
   uniform vec2 uHalf;    // half the screen, in projection units
   uniform float uRed;    // 1 when red night mode is on
+  uniform float uBelow;  // 1 when we can see through the ground
   vec4 place(vec3 local) {
     vec3 v = uView * local;
     if (v.z > 0.9) return vec4(9.0, 9.0, 0.0, 1.0);  // behind us: off screen
@@ -14,6 +15,8 @@ const COMMON = /* glsl */ `
   vec3 finish(vec3 c) {
     return mix(c, vec3(dot(c, vec3(0.35, 0.45, 0.35)), 0.0, 0.0), uRed);
   }
+  // How far above the horizon a direction is. Through a glass ground, the sky below mirrors the sky above.
+  float height(vec3 d) { return mix(max(d.y, 0.0), abs(d.y), uBelow); }
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
 
@@ -43,6 +46,44 @@ export const skyFragment = COMMON + PIXEL_DIRECTION + /* glsl */ `
   uniform vec3 uMoon;
   uniform sampler2D uMilkyMap;
 
+  void main() {
+    vec3 d = localDirection();
+    float up = height(d);
+
+    // Base colour: the horizon tone fading into the zenith tone.
+    vec3 c = mix(uHorizon, uZenith, 1.0 - exp(-up * 4.5));
+
+    // Sunrise and sunset: warm light low down, on the Sun's side.
+    float towardSun = dot(d, uSun);
+    float side = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5));
+    c += uGlow * exp(-up * 6.0) * pow(side, 3.0);
+    c += vec3(1.0, 0.9, 0.7) * uDay * (0.35 * pow(max(towardSun, 0.0), 24.0) + 0.5 * pow(max(towardSun, 0.0), 400.0));
+
+    // Haze of light around the Moon.
+    float towardMoon = max(dot(d, uMoon), 0.0);
+    c += vec3(0.55, 0.62, 0.8) * uMoonGlow * (0.05 + 0.10 * pow(towardMoon, 6.0) + 0.35 * pow(towardMoon, 250.0));
+
+    // Milky Way, from the map that milkyBakeFragment made at the start.
+    if (uMilky > 0.01) {
+      vec3 s = d * uSky;  // back to star axes
+      vec2 uv = vec2(atan(s.y, s.x) / 6.2831853, 0.5 + asin(clamp(s.z, -1.0, 1.0)) / 3.14159265);
+      float m = texture2D(uMilkyMap, uv).r;
+      if (m > 0.004) {
+        vec3 tint = mix(vec3(0.42, 0.47, 0.66), vec3(0.86, 0.74, 0.66), smoothstep(0.1, 0.75, m));
+        c += tint * pow(m, 1.1) * 0.7 * uMilky * smoothstep(0.0, 0.35, up + 0.03);
+      }
+    }
+    // One step of noise hides the bands that smooth dark gradients show.
+    c += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
+    gl_FragColor = vec4(finish(c), 1.0);
+  }
+`;
+
+// Runs once, at the start: adds fine cloud texture to the real Milky Way map.
+// Doing this for every pixel of every frame cost more than drawing the stars.
+export const milkyBakeFragment = /* glsl */ `
+  uniform sampler2D uRaw;
+  varying vec2 vPlane;
   // Turns each layer of noise a different way, so their grids never line up.
   const mat3 TURN = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
 
@@ -61,38 +102,15 @@ export const skyFragment = COMMON + PIXEL_DIRECTION + /* glsl */ `
   }
 
   void main() {
-    vec3 d = localDirection();
-    float up = max(d.y, 0.0);
-
-    // Base colour: the horizon tone fading into the zenith tone.
-    vec3 c = mix(uHorizon, uZenith, 1.0 - exp(-up * 4.5));
-
-    // Sunrise and sunset: warm light low down, on the Sun's side.
-    float towardSun = dot(d, uSun);
-    float side = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5));
-    c += uGlow * exp(-up * 6.0) * pow(side, 3.0);
-    c += vec3(1.0, 0.9, 0.7) * uDay * (0.35 * pow(max(towardSun, 0.0), 24.0) + 0.5 * pow(max(towardSun, 0.0), 400.0));
-
-    // Haze of light around the Moon.
-    float towardMoon = max(dot(d, uMoon), 0.0);
-    c += vec3(0.55, 0.62, 0.8) * uMoonGlow * (0.05 + 0.10 * pow(towardMoon, 6.0) + 0.35 * pow(towardMoon, 250.0));
-
-    // Milky Way: a real brightness map, with fine cloud texture added.
-    if (uMilky > 0.01) {
-      vec3 s = d * uSky;  // back to star axes
-      vec2 uv = vec2(atan(s.y, s.x) / 6.2831853, 0.5 + asin(clamp(s.z, -1.0, 1.0)) / 3.14159265);
-      float m = texture2D(uMilkyMap, uv).r;
-      if (m > 0.004) {
-        float n = noise(TURN * s * 14.0) * 0.4 + noise(TURN * TURN * s * 37.0) * 0.32 + noise(TURN * TURN * TURN * s * 90.0) * 0.28;
-        m *= 0.3 + 1.4 * n;
-        vec3 tint = mix(vec3(0.42, 0.47, 0.66), vec3(0.86, 0.74, 0.66), smoothstep(0.1, 0.75, m));
-        c += tint * pow(m, 1.1) * 0.7 * uMilky * smoothstep(0.0, 0.35, up + 0.03);
-      }
-    }
-    // One step of noise hides the bands that smooth dark gradients show.
-    c += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
-    gl_FragColor = vec4(finish(c), 1.0);
+    float ra = vPlane.x * 6.2831853, dec = (vPlane.y - 0.5) * 3.14159265;
+    vec3 s = vec3(cos(dec) * cos(ra), cos(dec) * sin(ra), sin(dec));
+    float n = noise(TURN * s * 14.0) * 0.4 + noise(TURN * TURN * s * 37.0) * 0.32 + noise(TURN * TURN * TURN * s * 90.0) * 0.28;
+    gl_FragColor = vec4(vec3(texture2D(uRaw, vPlane).r * (0.3 + 1.4 * n)), 1.0);
   }
+`;
+export const milkyBakeVertex = /* glsl */ `
+  varying vec2 vPlane;
+  void main() { vPlane = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
 export const groundFragment = COMMON + PIXEL_DIRECTION + /* glsl */ `
@@ -114,7 +132,7 @@ export const groundFragment = COMMON + PIXEL_DIRECTION + /* glsl */ `
 
 export const starVertex = COMMON + /* glsl */ `
   uniform mat3 uSky;
-  uniform float uLimit, uTime, uDpr, uTwinkle, uSize;
+  uniform float uLimit, uTime, uDpr, uTwinkle, uSize, uTint;
   attribute vec3 aColor;
   attribute float aMag;
   varying vec3 vColor;
@@ -123,7 +141,7 @@ export const starVertex = COMMON + /* glsl */ `
     vec3 d = normalize(uSky * position);
     gl_Position = place(d);
     // Air dims stars near the horizon, because we look through more of it.
-    float up = max(d.y, 0.0);
+    float up = height(d);
     float airmass = 1.0 / (up + 0.025 * exp(-11.0 * up));
     float margin = uLimit - aMag - 0.16 * (min(airmass, 25.0) - 1.0);
     if (margin <= 0.0) {
@@ -135,7 +153,7 @@ export const starVertex = COMMON + /* glsl */ `
     float shake = uTwinkle * 0.05 * min(airmass, 5.0);
     float flicker = 1.0 + shake * sin(uTime * (5.0 + phase) + phase) * sin(uTime * 3.1 + phase * 2.0);
     float radius = (0.68 + 0.44 * pow(margin, 1.14)) * uSize * flicker;
-    vColor = mix(vec3(1.0), aColor, 0.85) * smoothstep(0.0, 1.6, margin) * flicker;
+    vColor = max(mix(vec3(1.0), aColor, 0.85 * uTint), 0.0) * smoothstep(0.0, 1.6, margin) * flicker;
     gl_PointSize = radius * 7.0 * uDpr;
     // Bright stars get most of their size as glow, not as a bigger disc.
     vCore = mix(1.0, 0.62, smoothstep(2.0, 7.0, margin));
@@ -166,10 +184,11 @@ export const lineVertex = COMMON + /* glsl */ `
 
 export const lineFragment = COMMON + /* glsl */ `
   uniform float uStrength;
+  uniform vec3 uInk;
   varying float vHidden;
   void main() {
     if (vHidden > 0.0) discard;
-    gl_FragColor = vec4(finish(vec3(0.56, 0.62, 0.86) * uStrength), 1.0);
+    gl_FragColor = vec4(finish(uInk * uStrength), 1.0);
   }
 `;
 

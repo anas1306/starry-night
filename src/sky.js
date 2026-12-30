@@ -84,22 +84,53 @@ function linePoints(constellations) {
   return new Float32Array(out);
 }
 
+/** A ring around an axis, `height` degrees from its middle, as short line segments. */
+function ring(height, steps = 120) {
+  const out = [], h = height * Math.PI / 180;
+  const at = (i) => { const a = i / steps * 2 * Math.PI; return [Math.cos(a) * Math.cos(h), Math.sin(a) * Math.cos(h), Math.sin(h)]; };
+  for (let i = 0; i < steps; i++) out.push(...at(i), ...at(i + 1));
+  return out;
+}
+
+/** Lines of equal height every 10 degrees, and `spokes` lines from pole to pole. The axis is z. */
+function grid(spokes) {
+  const out = [];
+  for (let h = -80; h <= 80; h += 10) out.push(...ring(h));
+  for (let s = 0; s < spokes; s++) {
+    const a = s / spokes * 2 * Math.PI;
+    const at = (h) => [Math.cos(a) * Math.cos(h * Math.PI / 180), Math.sin(a) * Math.cos(h * Math.PI / 180), Math.sin(h * Math.PI / 180)];
+    for (let h = -80; h < 80; h += 4) out.push(...at(h), ...at(h + 4));
+  }
+  return out;
+}
+
 export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // our colours are already screen colours
   const scene = new THREE.Scene(), camera = new THREE.Camera();
-  const milkyMap = new THREE.TextureLoader().load(milkyWayUrl, onReady);
-  milkyMap.wrapS = THREE.RepeatWrapping;
-  milkyMap.minFilter = THREE.LinearFilter; // no mipmaps: they would draw a seam where the map wraps
-  milkyMap.generateMipmaps = false;
+  // No mipmaps on this map: they would draw a seam where it wraps.
+  const milky = new THREE.WebGLRenderTarget(4096, 2048, { wrapS: THREE.RepeatWrapping, depthBuffer: false });
+  const bake = (raw) => {
+    raw.wrapS = THREE.RepeatWrapping;
+    raw.minFilter = THREE.LinearFilter;
+    raw.generateMipmaps = false;
+    const once = new THREE.Scene();
+    once.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: shader.milkyBakeVertex, fragmentShader: shader.milkyBakeFragment, uniforms: { uRaw: { value: raw } } })));
+    once.children[0].frustumCulled = false;
+    renderer.setRenderTarget(milky);
+    renderer.render(once, camera);
+    renderer.setRenderTarget(null);
+    onReady?.();
+  };
+  new THREE.TextureLoader().load(milkyWayUrl, bake);
 
   // One object per uniform, shared by every shader that names it.
   const u = Object.fromEntries(Object.entries({
     uView: new THREE.Matrix3(), uSky: new THREE.Matrix3(), uHalf: new THREE.Vector2(), uRed: 0,
     uZenith: new THREE.Vector3(), uHorizon: new THREE.Vector3(), uGlow: new THREE.Vector3(),
-    uSun: new THREE.Vector3(), uMoon: new THREE.Vector3(), uDay: 0, uDusk: 0, uMilky: 0, uMoonGlow: 0, uMilkyMap: milkyMap,
+    uSun: new THREE.Vector3(), uMoon: new THREE.Vector3(), uDay: 0, uDusk: 0, uMilky: 0, uMoonGlow: 0, uMilkyMap: milky.texture,
     uSkyline: skyline(), uFar: new THREE.Vector3(), uNear: new THREE.Vector3(), uDeep: new THREE.Vector3(),
-    uPixel: 0, uOpacity: 1, uLimit: 0, uTime: 0, uDpr: 1, uTwinkle: 1, uSize: 1, uStrength: 0,
+    uPixel: 0, uOpacity: 1, uLimit: 0, uTime: 0, uDpr: 1, uTwinkle: 1, uSize: 1, uStrength: 0, uBelow: 0, uTint: 1, uInk: new THREE.Vector3(0.56, 0.62, 0.86),
   }).map(([k, value]) => [k, { value }]));
 
   const add = (Type, geometry, vertexShader, fragmentShader, options = {}, own = {}) => {
@@ -123,6 +154,17 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
   add(THREE.Mesh, screen, shader.fullscreenVertex, shader.skyFragment);
   const lines = add(THREE.LineSegments, points(linePoints(constellations)), shader.lineVertex, shader.lineFragment, glow);
 
+  const drawn = (list, ink, strength, own = {}) => add(THREE.LineSegments, points(list), shader.lineVertex, shader.lineFragment, glow, {
+    uInk: { value: new THREE.Vector3(...ink) }, uStrength: { value: strength }, ...own,
+  });
+  const radec = drawn([...grid(24), ...ring(0)], [0.35, 0.55, 0.85], 0.24);
+  // The same grid stood upright: its axis, z, becomes "up".
+  const altaz = drawn([...grid(24), ...ring(0)], [0.45, 0.75, 0.55], 0.24, { uSky: { value: new THREE.Matrix3().set(1, 0, 0, 0, 0, 1, 0, -1, 0) } });
+  // The Sun's path is the sky's equator tipped by the Earth's tilt, 23.44 degrees.
+  const tilt = 23.4393 * Math.PI / 180, flat = ring(0), path = [];
+  for (let i = 0; i < flat.length; i += 3) path.push(flat[i], flat[i + 1] * Math.cos(tilt), flat[i + 1] * Math.sin(tilt));
+  const ecliptic = drawn(path, [1, 0.75, 0.4], 0.5);
+
   const starGeometry = points(stars.pos, Int16Array);
   const colours = new Float32Array(stars.count * 3);
   for (let i = 0; i < stars.count; i++) colours.set(starColor(stars.bv(i)), 3 * i);
@@ -136,15 +178,16 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
   const planetGeometry = points(new Array(planetNames.length * 3).fill(0));
   planetGeometry.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(Object.values(TINT).flat()), 3));
   planetGeometry.setAttribute('aMag', new THREE.BufferAttribute(new Float32Array(planetNames.length), 1));
-  add(THREE.Points, planetGeometry, shader.starVertex, shader.starFragment, glow, {
-    uSky: { value: new THREE.Matrix3().set(...IDENTITY) }, uTwinkle: { value: 0 }, uSize: { value: 1.15 },
+  const planetSize = { value: 1.15 };
+  const planets = add(THREE.Points, planetGeometry, shader.starVertex, shader.starFragment, glow, {
+    uSky: { value: new THREE.Matrix3().set(...IDENTITY) }, uTwinkle: { value: 0 }, uSize: planetSize,
   });
 
   const disc = (isSun) => add(THREE.Points, points([0, 0, 0]), shader.discVertex, shader.discFragment, {}, {
     uAt: { value: new THREE.Vector3() }, uRadius: { value: 1 }, uLight: { value: new THREE.Vector3(0, 0, 1) }, uIsSun: { value: isSun },
-  }).material.uniforms;
+  });
   const sunDisc = disc(1), moonDisc = disc(0);
-  add(THREE.Mesh, screen, shader.fullscreenVertex, shader.groundFragment);
+  const ground = add(THREE.Mesh, screen, shader.fullscreenVertex, shader.groundFragment);
 
   let width = 1, height = 1;
   return {
@@ -156,7 +199,7 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
     },
 
     /** Paints one frame. `naked` is the faintest star visible without zoom. */
-    draw({ skyMatrix: sky, view, matrix, bodies, limit, naked, show, seconds, twinkle }) {
+    draw({ skyMatrix: sky, view, matrix, bodies, limit, naked, show, seconds, twinkle, land, tune }) {
       const scale = pixelScale(view.fov, width, height);
       const [sun, moon] = bodies;
       u.uView.value.set(...matrix);
@@ -167,30 +210,39 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
       u.uTwinkle.value = twinkle ? 1 : 0;
       u.uLimit.value = limit;
       u.uPixel.value = 1 / scale;
-      u.uSize.value = Math.min(1.25, 0.62 + Math.min(width, height) / 1700);
+      u.uSize.value = Math.min(1.25, 0.62 + Math.min(width, height) / 1700) * tune.size;
+      planetSize.value = u.uSize.value * 1.15;
+      u.uTint.value = tune.tint;
+      u.uBelow.value = Math.max(0, Math.min(1, (1 - land) / 0.7));
 
-      const [zenith, horizon, sunset] = palette(sun.alt);
-      const day = Math.max(0, Math.min(1, (sun.alt + 4) / 10));
-      const moonUp = Math.max(0, Math.min(1, moon.alt / 12)) * moon.lit ** 1.5 * (1 - day);
+      const sunAlt = show.daylight ? sun.alt : -90; // switched off: as dark as it ever gets
+      const [zenith, horizon, sunset] = palette(sunAlt);
+      const day = Math.max(0, Math.min(1, (sunAlt + 4) / 10));
+      const moonUp = Math.max(0, Math.min(1, moon.alt / 12)) * moon.lit ** 1.5 * (1 - day) * (show.daylight ? 1 : 0);
       u.uZenith.value.set(...zenith);
       u.uHorizon.value.set(...horizon);
       u.uGlow.value.set(...sunset);
       u.uSun.value.set(...sun.dir);
       u.uMoon.value.set(...moon.dir);
       u.uDay.value = day;
-      u.uDusk.value = Math.max(0, Math.min(1, (sun.alt + 14) / 7));
+      u.uDusk.value = Math.max(0, Math.min(1, (sunAlt + 14) / 7));
       u.uMoonGlow.value = moonUp;
       const dark = Math.max(0, Math.min(1, (naked - 4.4) / 2));
       u.uMilky.value = show.milky ? dark : 0;
 
       // Land is the horizon colour, much darker, with a hint of green by day.
-      const land = (k, green) => horizon.map((v, i) => v * k + [0.10, 0.15, 0.07][i] * green * day + 0.03 * moonUp);
-      u.uFar.value.set(...land(0.55, 0.3));
-      u.uNear.value.set(...land(0.22, 0.6));
-      u.uDeep.value.set(...land(0.12, 0.7));
-      u.uOpacity.value = show.ground ? 1 : 0;
+      const soil = (k, green) => horizon.map((v, i) => v * k + [0.10, 0.15, 0.07][i] * green * day + 0.03 * moonUp);
+      u.uFar.value.set(...soil(0.55, 0.3));
+      u.uNear.value.set(...soil(0.22, 0.6));
+      u.uDeep.value.set(...soil(0.12, 0.7));
+      ground.visible = land > 0;
+      u.uOpacity.value = land;
 
       lines.visible = show.lines;
+      radec.visible = show.radec;
+      altaz.visible = show.altaz;
+      ecliptic.visible = show.ecliptic;
+      planets.visible = sunDisc.visible = moonDisc.visible = show.planets;
       u.uStrength.value = 0.34 * Math.max(0, Math.min(1, naked / 4)); // no lines without stars
 
       const at = planetGeometry.attributes.position, mags = planetGeometry.attributes.aMag;
@@ -203,11 +255,11 @@ export function createSky(canvas, { stars, constellations, milkyWayUrl, onReady 
 
       // At wide angles the true discs would be a few pixels, so keep a minimum.
       const discRadius = (b) => Math.max(b.radius * Math.PI / 180 * scale, 9);
-      sunDisc.uAt.value.set(...sun.dir);
-      sunDisc.uRadius.value = discRadius(sun) * 1.05;
-      moonDisc.uAt.value.set(...moon.dir);
-      moonDisc.uRadius.value = discRadius(moon);
-      moonDisc.uLight.value.set(...moonLight(sun, moon, matrix));
+      sunDisc.material.uniforms.uAt.value.set(...sun.dir);
+      sunDisc.material.uniforms.uRadius.value = discRadius(sun) * 1.05;
+      moonDisc.material.uniforms.uAt.value.set(...moon.dir);
+      moonDisc.material.uniforms.uRadius.value = discRadius(moon);
+      moonDisc.material.uniforms.uLight.value.set(...moonLight(sun, moon, matrix));
 
       renderer.render(scene, camera);
     },

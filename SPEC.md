@@ -21,6 +21,7 @@ In, one slice at a time:
 
 - Slice 1, the sky: R1 to R8
 - Slice 1b, tonight and events: R18 to R21, from feedback on slice 1
+- Slice 1c, your controls: R24 to R28, from feedback on slice 1b
 - Slice 2, where to go tonight: R9 to R12
 - Slice 3, star types: R13 to R15
 
@@ -99,6 +100,26 @@ meteor shower was missing.
   selected they are sped up, and the card says so.
 - R21. Give a meteor rate for this place and hour, not the headline figure,
   which assumes a perfect sky with the shower's centre overhead.
+
+Slice 1c, your controls
+
+Feedback on slice 1b: switches for everything, named views, more detail, and
+selecting a star should track it.
+
+- R24. Selecting something tracks it: it stays in the middle while the sky
+  turns, exactly, at any speed. Below the horizon the ground turns to glass, so
+  it can still be followed. Dragging or an arrow key lets go; a button on the
+  card takes hold again. Zooming does not let go.
+- R25. Every layer has its own switch: each kind of name, each kind of line,
+  the landscape, the Milky Way, planets, galaxies, meteors, twinkling, daylight.
+- R26. Named views set many switches at once: Stargazer, Cinematic, Physicist,
+  Constellations, Just stars. Changing one switch afterwards is allowed. Red
+  light is separate, so no view ever switches it off and spoils night vision.
+- R27. Full screen, and a way to hide every control and bring them back.
+  Advanced settings: star size, star colour, and how faint the stars go.
+- R28. The card gives everything the data supports: where it is in the sky, its
+  highest point, its real size and light output, how long its light has
+  travelled, and what its type means. Estimates say "about".
 
 Everywhere
 

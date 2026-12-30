@@ -9,6 +9,8 @@ See [SPEC.md](SPEC.md) for the plan and
 
 You need [Node](https://nodejs.org) 20 or newer. There is nothing to install.
 
+On Windows, double-click **Start Starry Night.cmd**. Or, in a terminal:
+
     npm start     # then open http://localhost:5173
     npm test
 

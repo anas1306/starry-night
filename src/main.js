@@ -1,19 +1,22 @@
 // The app: holds the state, listens to the person, and asks for one frame at
 // a time. Read this file from the bottom: start() sets up, frame() repeats.
 
-import { applyMatrix, bodiesAt, isUp, limitingMagnitude, moonPhase, riseSet, skyMatrix, temperature, toAltAz } from './astro.js';
+import { applyMatrix, bodiesAt, limitingMagnitude, skyMatrix, toAltAz } from './astro.js';
 import { buildCatalogue, readStars, search } from './catalogue.js';
-import { meteorsPerHour, nearestPeak, SHOWERS } from './events.js';
-import { aboutSight, bestForBody, bestForShower, compass, eventsFor, howToSee, inFists, noteFor, tonight } from './guide.js';
+import { describe, moreAbout, whereAndWhen } from './details.js';
+import { meteorsPerHour, SHOWERS } from './events.js';
+import { follow, lagBehind } from './follow.js';
+import { bestForBody, bestForShower, compass, eventsFor, inFists, tonight } from './guide.js';
 import { createLabels } from './labels.js';
 import { lookUp } from './lookup.js';
 import { createMeteors } from './meteors.js';
 import { drawNight, nextDark, sampleNight, sampleObject } from './night.js';
-import { foldGuide, showGuide } from './panel.js';
+import { buildSwitches, foldGuide, showCard, showGuide, showSwitches } from './panel.js';
 import { PLACES, parseAngle, zoneFor } from './places.js';
 import { clampView, pixelScale, project, unproject, viewMatrix } from './projection.js';
 import { createSky } from './sky.js';
 import { clock, day, fromLocalInput, noonsAround, toLocalInput, zoneName } from './time.js';
+import { DEFAULTS, TUNING, viewSettings } from './views.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -26,10 +29,13 @@ const state = {
   playing: false,    // the sky's clock is running fast
   view: { az: 180, alt: 35, fov: 75 },
   goal: null,        // a view we are turning toward
+  tracking: false,   // keep the selected thing in the middle
+  lag: { az: 0, alt: 0 }, // while tracking: how far off the middle it still is
   spin: { az: 0, alt: 0 }, // drift left over from a drag
   selected: null,
   note: null,        // why the selected thing is worth a look tonight
-  show: { lines: true, names: true, milky: true, ground: true, red: false },
+  show: { ...DEFAULTS }, // the switches in the View panel
+  tune: { ...TUNING },   // the advanced sliders
 };
 
 let sky, labels, stars, catalogue, namedStars, constellations, deepSky;
@@ -42,7 +48,7 @@ let night, nightKey = '', track = null, stripKey = '';
 // Small memory between visits ------------------------------------------------
 
 function save() {
-  try { localStorage.setItem('starry-night', JSON.stringify({ place: state.place, show: state.show })); } catch { /* private window: fine */ }
+  try { localStorage.setItem('starry-night', JSON.stringify({ place: state.place, show: state.show, tune: state.tune })); } catch { /* private window: fine */ }
 }
 
 function restore() {
@@ -50,6 +56,7 @@ function restore() {
     const old = JSON.parse(localStorage.getItem('starry-night'));
     if (old && validPlace(old.place)) state.place = old.place;
     if (old?.show) for (const k of Object.keys(state.show)) if (typeof old.show[k] === 'boolean') state.show[k] = old.show[k];
+    if (old?.tune) for (const k of Object.keys(TUNING)) if (Number.isFinite(old.tune[k])) state.tune[k] = old.tune[k];
   } catch { /* nothing saved */ }
 }
 
@@ -133,99 +140,45 @@ function select(object, { turn = false, note = '', fov } = {}) {
   track = null;
   stripKey = '';
   $('card').hidden = !object;
-  if (!object) return;
+  if (!object) { setTracking(false); return; }
   refreshCard();
+  setTracking(true, fov ?? (turn ? Math.min(state.view.fov, object.kind === 'constellation' ? 60 : 45) : undefined));
   $('announce').textContent = `${object.name}. ${$('card-where').textContent}`;
-  if (turn) {
-    const { alt, az } = toAltAz(whereIs(object));
-    state.spin = { az: 0, alt: 0 };
-    state.goal = { az, alt, fov: fov ?? Math.min(state.view.fov, object.kind === 'constellation' ? 60 : 45) };
-    if (calm.matches) { state.view = clampView(state.goal); state.goal = null; }
-  }
 }
 
-const PHASES = ['New', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
-
-const DARK_SKY = 6.5; // the faintest star an eye can see far from town, with no Moon
-
-function describe(o, date) {
-  const facts = [];
-  let kind = '', about = state.note?.night === nightId() ? state.note.text : '';
-  if (o.kind === 'body') {
-    const b = bodies.find((x) => x.name === o.name);
-    kind = { Sun: 'Our star', Moon: 'Our moon' }[o.name] ?? (o.name === 'Pluto' ? 'Dwarf planet' : 'Planet');
-    about ||= noteFor(o.name);
-    facts.push(['Magnitude', b.mag.toFixed(1)]);
-    facts.push(['Distance', o.name === 'Moon' ? `${Math.round(b.au * 149597870.7 / 100) * 100} km`.replace(/\B(?=(\d{3})+ )/, ',') : `${b.au.toFixed(2)} au`]);
-    if (o.name === 'Moon') facts.push(['Phase', PHASES[Math.round(moonPhase(date) / 45) % 8]]);
-    if (o.name !== 'Sun') facts.push(['Sunlit', `${Math.round(b.lit * 100)}%`]);
-  } else if (o.kind === 'star') {
-    kind = [o.proper && o.formal, o.constellation && `in ${o.constellation}`].filter(Boolean).join(', ') || 'Star';
-    const kelvin = temperature(o.bv);
-    facts.push(['Magnitude', o.mag.toFixed(2)]);
-    facts.push(['Distance', o.dist ? `${o.dist < 100 ? o.dist.toFixed(1) : Math.round(o.dist).toLocaleString('en-CA')} ly` : 'Not measured']);
-    facts.push(['Surface', kelvin ? `about ${(Math.round(kelvin / 100) * 100).toLocaleString('en-CA')} K` : 'Not measured']);
-    facts.push(['Type', o.spectrum || 'Not listed']);
-  } else if (o.kind === 'shower') {
-    const rate = meteorsPerHour(o, date, toAltAz(whereIs(o)).alt, limit), peak = nearestPeak(o, date), zone = state.place.zone;
-    kind = 'Meteor shower';
-    about ||= 'The ring marks the point the meteors stream away from. They can appear anywhere in the sky.';
-    facts.push(['Peak', `${clock(peak, zone)}, ${day(peak, zone).replace(/,? \d{4}$/, '')}`]);
-    facts.push(['At this moment', rate < 1 ? 'Fewer than 1 an hour' : `About ${Math.round(rate)} an hour`]);
-    facts.push(['Dust from', o.from]);
-  } else if (o.kind === 'sight') {
-    kind = 'Famous sight';
-    about ||= aboutSight(o, state.place);
-  } else if (o.kind === 'deep' || o.kind === 'online') {
-    kind = o.kind === 'deep' ? [o.type, o.name !== o.id && o.id].filter(Boolean).join(', ') : 'Found online';
-    about ||= o.about ?? '';
-    facts.push(['Magnitude', o.mag === null ? 'Not listed' : o.mag.toFixed(1)]);
-    if (o.dist) facts.push(['Distance', o.dist >= 1e6 ? `${(o.dist / 1e6).toLocaleString('en-CA', { maximumSignificantDigits: 3 })} million ly` : `${o.dist < 100 ? o.dist.toFixed(1) : Math.round(o.dist).toLocaleString('en-CA')} ly`]);
-    if (o.spectrum) facts.push(['Type', o.spectrum]);
-  } else {
-    kind = o.english === o.name ? 'Constellation' : `Constellation, “${o.english}”`;
-  }
-  const mag = o.kind === 'body' ? bodies.find((x) => x.name === o.name).mag : o.mag;
-  facts.push(['To see it', o.name === 'Sun' ? 'Only with eclipse glasses'
-    : o.kind === 'shower' || o.kind === 'constellation' ? 'Your eyes alone'
-      : typeof mag === 'number' ? howToSee(mag, DARK_SKY, o.size) : 'Unknown: its brightness is not listed']);
-  if (o.name === 'Sun') about ||= 'Never look at the Sun directly, and never through binoculars or a telescope.';
-  return { kind, facts, about };
+/**
+ * Holds the selected thing in the middle, or lets go. Without this the view
+ * stays fixed to the ground, so the turning sky carries the thing away.
+ */
+function setTracking(on, fov = state.view.fov) {
+  state.tracking = on && Boolean(state.selected);
+  $('track').setAttribute('aria-pressed', String(state.tracking));
+  $('track').textContent = state.tracking ? 'Tracking' : 'Track it';
+  if (!state.tracking) return;
+  state.spin = { az: 0, alt: 0 };
+  state.goal = { ...state.view, fov };
+  state.lag = calm.matches ? { az: 0, alt: 0 } : lagBehind(state.view, aim(state.selected));
+  if (calm.matches) { state.view.fov = fov; state.goal = null; }
 }
 
 function refreshCard() {
   const o = state.selected;
   if (!o || !sky) return;
   update();
-  const date = new Date(state.time), zone = state.place.zone;
-  const { kind, facts, about } = describe(o, date);
-  const { alt, az } = toAltAz(whereIs(o)), body = bodies.find((b) => b.name === o.name), up = isUp(body ?? o, alt);
-  const { rise, set, always } = riseSet(o, date, state.place);
-
-  // A rise or set can fall on the next day, so say which day when it does.
-  const when = (t) => (day(t, zone) === day(date, zone) ? clock(t, zone) : `${clock(t, zone)}, ${day(t, zone).split(',')[0]}`);
-  if (o.kind === 'shower') { /* the peak matters, not when the radiant rises */ } else if (always) {
-    facts.push(['Rise and set', o.kind === 'body'
-      ? (always === 'up' ? 'Up all day' : 'Down all day')
-      : (always === 'up' ? 'Never sets here' : 'Never rises here')]);
-  } else {
-    const rows = [['Rises', rise ? when(rise) : 'Not in the next day'], ['Sets', set ? when(set) : 'Not in the next day']];
-    facts.push(...(up ? rows.reverse() : rows));
-  }
-  $('card-name').textContent = o.name;
-  $('card-kind').textContent = kind;
-  $('card-where').textContent = up ? `Look ${compass(az)}, ${inFists(alt)}`
-    : always === 'down' ? `Below the horizon in the ${compass(az)}`
-      : `Below the horizon. Rises ${rise ? when(rise) : 'later than tomorrow'}`;
-  $('card-about').textContent = about;
-  $('card-source').textContent = o.kind === 'shower' ? (alt > 0 && !calm.matches ? 'Meteors are sped up here so you can see the pattern.' : '') : o.source ? `Details from ${o.source}.` : '';
-  $('card-facts').replaceChildren(...facts.map(([k, v]) => {
-    const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
-    dt.textContent = k;
-    dd.textContent = v;
-    row.append(dt, dd);
-    return row;
-  }));
+  const date = new Date(state.time), { place } = state, body = bodies.find((b) => o.kind === 'body' && b.name === o.name);
+  const { alt, az } = toAltAz(whereIs(o));
+  const { kind, facts, about } = describe(o, { date, place, bodies, limit, note: state.note?.night === nightId() ? state.note.text : '' });
+  const { up, always, rises, facts: times } = whereAndWhen(o, { date, place, alt, radius: body?.radius });
+  showCard({
+    name: o.name, kind, about, facts: [...facts, ...times],
+    more: moreAbout(o, { date, place, bodies, catalogue }),
+    now: `Height ${alt.toFixed(1)}°, direction ${az.toFixed(1)}° from north`,
+    where: up ? `Look ${compass(az)}, ${inFists(alt)}`
+      : always === 'down' ? `Below the horizon in the ${compass(az)}`
+        : `Below the horizon. Rises ${rises ?? 'later than tomorrow'}`,
+    source: o.kind === 'shower' ? (alt > 0 && !calm.matches && state.show.meteors ? 'Meteors are sped up here so you can see the pattern.' : '') : o.source ? `Details from ${o.source}.` : '',
+    link: o.kind === 'shower' || (o.kind === 'star' && !o.proper) ? null : `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(`${o.name}${{ star: ' star', constellation: ' constellation', body: o.name === 'Mercury' ? ' planet' : '' }[o.kind] ?? ''}`)}`,
+  });
 }
 
 /** The object under a tap: nearest wins, but a bright star beats a faint neighbour. */
@@ -233,15 +186,15 @@ function pick(px, py, touch) {
   const slack = touch ? 30 : 18;
   let best = null, bestScore = Infinity;
   const consider = (object, dir, mag, size = 0) => {
-    if (state.show.ground && dir[1] < 0) return;
+    if (dir[1] < 0 && landSolid()) return;
     const p = project(dir, matrix, state.view.fov, width, height);
     // Inside the Sun's or Moon's disc counts as a direct hit.
     const d = Math.max(0, Math.hypot(p.x - px, p.y - py) - size);
     const score = d + mag * 2.5;
     if (!p.behind && d < slack && score < bestScore) { best = object; bestScore = score; }
   };
-  for (const b of bodies) if (b.name === 'Sun' || b.name === 'Moon' || b.mag < zoomedLimit()) consider(catalogue.find((o) => o.name === b.name), b.dir, b.mag - 3, discSize(b));
-  for (const o of deepSky) if (o.mag < zoomedLimit()) consider(o, applyMatrix(skyNow, o.dir), o.mag);
+  if (state.show.planets) for (const b of bodies) if (b.name === 'Sun' || b.name === 'Moon' || b.mag < zoomedLimit()) consider(catalogue.find((o) => o.name === b.name), b.dir, b.mag - 3, discSize(b));
+  if (state.show.deep) for (const o of deepSky) if (o.mag < zoomedLimit()) consider(o, applyMatrix(skyNow, o.dir), o.mag);
   for (const o of catalogue) {
     if (o.kind !== 'star') continue;
     if (o.mag > zoomedLimit()) break; // brightest first
@@ -256,7 +209,7 @@ function pick(px, py, touch) {
 const spread = () => state.view.fov * Math.min(2, Math.max(0.6, 700 / Math.min(width, height)));
 
 /** Zooming in works like binoculars: it shows fainter stars. */
-const zoomedLimit = () => Math.min(8.2, limit + Math.max(-0.5, 1.5 * Math.log2(75 / spread())));
+const zoomedLimit = () => Math.min(8.2, limit + state.tune.faint + Math.max(-0.5, 1.5 * Math.log2(75 / spread())));
 
 /** Brings positions up to date with the state's time and place. */
 function update() {
@@ -265,15 +218,29 @@ function update() {
   if (!(Math.abs(state.time - bodiesTime) < 1000)) {
     bodies = bodiesAt(date, state.place);
     bodiesTime = state.time;
-    limit = limitingMagnitude(bodies[0].alt, bodies[1]);
   }
-  matrix = viewMatrix(state.view);
+  limit = state.show.daylight ? limitingMagnitude(bodies[0].alt, bodies[1]) : 6.5; // 6.5: a perfectly dark sky
   skyNow = skyMatrix(date, state.place);
+}
+
+/** Where to point the view to follow something. On a phone the card covers the lower half, so aim below it. */
+function aim(object) {
+  const { az, alt } = toAltAz(whereIs(object));
+  return { az, alt: Math.max(-89, width < 640 && !isBare() ? alt - state.view.fov * height / width * 0.22 : alt) };
 }
 
 function moveView(dt) {
   const v = state.view;
-  if (state.goal) {
+  if (state.tracking) {
+    if (state.goal) {
+      const fov = v.fov * (state.goal.fov / v.fov) ** (1 - Math.exp(-dt * 5));
+      v.fov = fov;
+      if (Math.abs(state.goal.fov / fov - 1) < 0.002) state.goal = null;
+    }
+    const next = follow(v, aim(state.selected), state.lag, dt);
+    state.lag = next.lag;
+    state.view = clampView(next.view);
+  } else if (state.goal) {
     const g = state.goal, k = 1 - Math.exp(-dt * 5);
     const turn = ((g.az - v.az + 540) % 360) - 180; // the short way round
     state.view = clampView({ az: v.az + turn * k, alt: v.alt + (g.alt - v.alt) * k, fov: v.fov * (g.fov / v.fov) ** k });
@@ -305,7 +272,15 @@ function drawStrip(date) {
   $('zone').textContent = zoneName(date, state.place.zone);
 }
 
-let last = 0, slow = 0, lastCard = 0;
+/** Below the horizon the ground turns to glass while you follow something there. 1 is solid. */
+let land = 1;
+const landSolid = () => state.show.ground && land > 0.6;
+function moveLand(dt) {
+  const under = state.tracking && whereIs(state.selected)[1] < 0;
+  land += ((under ? 0.3 : 1) - land) * (1 - Math.exp(-dt * 4));
+}
+
+let last = 0, slow = 0, lastCard = 0, nights = 0, skipped = false, owed = 0, flying = 0;
 
 function frame(ms) {
   requestAnimationFrame(frame);
@@ -318,24 +293,40 @@ function frame(ms) {
 
   if (state.live) state.time = Date.now();
   else if (state.playing) {
-    state.time = Math.min(LATEST, state.time + dt * 1000 * $('speed').value);
+    const speed = Number($('speed').value);
+    // The fastest speed steps a whole turn of the sky at a time. Smoothly, it would only be a blur.
+    nights = speed > 80000 ? nights + dt : 0;
+    const add = speed > 80000 ? Math.floor(nights) * speed : dt * speed;
+    nights %= 1;
+    state.time = Math.min(LATEST, state.time + add * 1000);
     if (state.time === LATEST) setPlaying(false);
   }
   if (state.selected && ms - lastCard > 1000 && (state.playing || state.live)) { lastCard = ms; refreshCard(); }
 
-  moveView(dt);
   update();
+  const { az, alt, fov } = state.view, ground = land;
+  moveView(dt);
+  moveLand(dt);
+  // With nothing moving but the twinkling, half as many frames look the same and halve the work.
+  const still = az === state.view.az && alt === state.view.alt && fov === state.view.fov && Math.abs(land - ground) < 1e-3 && !pointers.size && !state.playing && !flying;
+  owed += dt;
+  if (still && (skipped = !skipped)) return;
+  matrix = viewMatrix(state.view);
   const date = new Date(state.time), { view, show, selected } = state;
   const deep = zoomedLimit();
   const active = SHOWERS.map((s) => ({ shower: s, rate: meteorsPerHour(s, date, toAltAz(applyMatrix(skyNow, s.dir)).alt, limit) })).filter((a) => a.rate >= 3 || (a.shower === selected && a.rate > 0));
   sky.draw({
-    skyMatrix: skyNow, view, matrix, bodies, limit: deep, naked: limit, show, seconds: calm.matches ? 0 : ms / 1000, twinkle: !calm.matches,
+    skyMatrix: skyNow, view, matrix, bodies, limit: deep, naked: limit, show, seconds: calm.matches ? 0 : ms / 1000, twinkle: show.twinkle && !calm.matches,
+    land: show.ground ? land : 0, tune: state.tune,
   });
+  const falling = stepMeteors(owed, active);
+  flying = falling.length;
+  owed = 0;
   labels.draw({
-    view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: limit, spread: spread(), show,
+    view, matrix, sky: skyNow, bodies, stars: namedStars, constellations, limit: deep, naked: limit, spread: spread(), show, landSolid: landSolid(),
     selected: selected && { name: selected.name, now: whereIs(selected), reach: ringSize(selected), faint: selected.kind === 'online' || selected.name === 'Pluto' },
-    radiants: active.map((a) => a.shower), smudges: deepSky.filter((o) => o.mag < deep - 0.5),
-    meteors: stepMeteors(dt, active),
+    radiants: show.meteors ? active.map((a) => a.shower) : [], smudges: !show.deep ? [] : deepSky.filter((o) => o.mag < deep - 0.5),
+    meteors: falling,
   });
   drawStrip(date);
   drawGuide();
@@ -347,7 +338,7 @@ const discSize = (b) => b.radius * Math.PI / 180 * pixelScale(state.view.fov, wi
 /** Real showers are slow: one every minute or two. A selected shower is sped up, and its card says so. */
 function stepMeteors(dt, active) {
   const top = active.sort((a, b) => (b.shower === state.selected) - (a.shower === state.selected) || b.rate - a.rate)[0];
-  if (!top || calm.matches) return meteors.step(dt, 0, null);
+  if (!top || calm.matches || !state.show.meteors) return meteors.step(dt, 0, null);
   const clockSpeed = state.playing ? Number($('speed').value) : 1;
   const real = top.rate / 3600 * clockSpeed;
   const perSecond = Math.min(4, top.shower === state.selected ? Math.max(real, 0.5 + top.rate / 60) : real);
@@ -421,6 +412,7 @@ function drag(dx, dy, dt) {
   // Near the zenith a sideways drag must turn further to keep up with the finger.
   const az = -dx * degrees / Math.max(0.25, Math.cos(state.view.alt * Math.PI / 180)), alt = dy * degrees;
   state.goal = null;
+  if (state.tracking) setTracking(false);
   state.view = clampView({ ...state.view, az: state.view.az + az, alt: state.view.alt + alt });
   if (dt > 0) {
     const mix = (old, now) => old * 0.6 + (now / dt) * 0.4;
@@ -434,6 +426,7 @@ function zoom(factor, px = width / 2, py = height / 2) {
   const before = toAltAz(unproject(px, py, viewMatrix(state.view), state.view.fov, width, height));
   state.view = clampView({ ...state.view, fov: state.view.fov * factor });
   const after = toAltAz(unproject(px, py, viewMatrix(state.view), state.view.fov, width, height));
+  if (state.tracking) return; // what we follow stays in the middle
   if (Math.abs(state.view.alt) > 75) return; // the shift is unstable close to the zenith
   const turn = ((before.az - after.az + 540) % 360) - 180;
   state.view = clampView({ ...state.view, az: state.view.az + turn, alt: state.view.alt + before.alt - after.alt });
@@ -489,6 +482,7 @@ function listenToSky() {
     };
     if (!moves[e.key] || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
+    if (state.tracking && e.key.startsWith('Arrow')) setTracking(false);
     moves[e.key]();
     state.goal = clampView(to);
   });
@@ -635,16 +629,59 @@ function listenToPanels() {
     () => { $('place-error').textContent = 'Your location is not available. Type a latitude and longitude instead.'; },
   );
 
-  for (const key of Object.keys(state.show)) {
-    const box = $(`show-${key}`);
-    box.checked = state.show[key];
-    box.onchange = () => {
-      state.show[key] = box.checked;
-      document.documentElement.classList.toggle('red', state.show.red);
-      save();
-    };
-  }
+  $('track').onclick = () => setTracking(!state.tracking);
+}
+
+// Switches, named views, full screen -------------------------------------------
+
+/** Call after changing state.show or state.tune. */
+function showChanged() {
+  showSwitches(state.show, state.tune);
   document.documentElement.classList.toggle('red', state.show.red);
+  save();
+  refreshCard();
+}
+
+/** Hides every control, leaving the sky and one small button to bring them back. */
+function setBare(on) {
+  document.body.classList.toggle('bare', on);
+  closePanels();
+  if (on) $('sky').focus({ preventScroll: true });
+}
+const isBare = () => document.body.classList.contains('bare');
+
+function toggleFullScreen() {
+  const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  change.catch(() => say('This browser did not allow full screen.'));
+}
+
+function listenToView() {
+  buildSwitches({
+    onView: (view) => { state.show = viewSettings(view, state.show); showChanged(); if (view.bare) setBare(true); },
+    onSwitch: (key, on) => { state.show[key] = on; showChanged(); },
+    onSlide: (key, value) => { state.tune[key] = value; showChanged(); },
+    onReset: () => { state.show = { ...DEFAULTS, red: state.show.red }; state.tune = { ...TUNING }; showChanged(); },
+  });
+  $('full').hidden = !document.fullscreenEnabled;
+  $('full').onclick = toggleFullScreen;
+  addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
+  $('bare').onclick = () => setBare(true);
+  $('unbare').onclick = () => { setBare(false); $('view-button').focus(); };
+
+  const flip = (...keys) => () => { const on = !keys.some((k) => state.show[k]); for (const k of keys) state.show[k] = on; showChanged(); };
+  const shortcuts = {
+    n: flip('starNames', 'planetNames', 'figureNames'), l: flip('lines'), g: flip('ground'), r: flip('red'),
+    h: () => setBare(!isBare()), f: () => document.fullscreenEnabled && toggleFullScreen(),
+    t: () => setTracking(!state.tracking), ' ': () => setPlaying(!state.playing),
+  };
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isBare()) setBare(false);
+    // Letters typed into a box are text, and Space on a button presses it.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, select, button, summary, a')) return;
+    const action = shortcuts[e.key.toLowerCase()];
+    if (action) { e.preventDefault(); action(); }
+  });
+  showChanged();
 }
 
 const say = (text) => { $('message').textContent = text; };
@@ -682,6 +719,7 @@ async function start() {
   listenToTime();
   listenToSearch();
   listenToSky();
+  listenToView();
   showPlace();
   resize();
   new ResizeObserver(resize).observe($('stage'));

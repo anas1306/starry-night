@@ -12,7 +12,7 @@ that, and tells you what is worth going outside for.
 **The code** does that in three steps, and nearly every file belongs to one:
 
 1. **Work out.** Given a place and a time, where is each thing, how dark is the
-   sky, and what is happening? (`astro`, `events`, `guide`, `lookup`)
+   sky, and what is happening? (`astro`, `events`, `guide`, `details`, `lookup`)
 2. **Draw.** Turn those answers into pixels. (`projection`, `sky`, `shaders`,
    `labels`, `meteors`, `night`)
 3. **Listen.** Notice drags, taps and typing, change the place, time or view,
@@ -78,7 +78,10 @@ matrix inversion.
 | `src/sights.js` | Famous sights and their descriptions. Plain data. |
 | `src/lookup.js` | Asks Wikidata about things the built-in list lacks. |
 | `src/meteors.js` | Which way each shooting star goes. |
-| `src/panel.js` | Builds the guide's list on the page. |
+| `src/panel.js` | The guide, the details card and the switches, on the page. |
+| `src/details.js` | Every fact the card shows, and the sums behind the estimates. |
+| `src/follow.js` | Keeps the view on something that moves. Twenty lines, worth reading first. |
+| `src/views.js` | The list of switches and named views. Plain data: add your own view here. |
 | `src/time.js` | Time zones. |
 | `src/places.js` | The place list, and reading typed coordinates. |
 | `tools/build_data.py` | Turns the public source files into `data/`. |
@@ -88,14 +91,33 @@ matrix inversion.
 `frame()` in `main.js`, about 60 times a second:
 
 1. Work out the time: the real clock, a fast clock, or a chosen moment.
-2. `moveView()`: glide toward a search result, or drift after a drag.
-3. `update()`: planet positions (only if a second has passed on the sky's
-   clock), then the two matrices.
+2. `update()`: planet positions (only if a second has passed on the sky's
+   clock), then the sky's matrix.
+3. `moveView()`: follow the selected thing, or drift after a drag. If nothing
+   moved, every second frame stops here to save work.
 4. `sky.draw()`: one pass for the background, then lines, stars, planets, the
    Sun and Moon, and the ground on top, which hides what is below the horizon.
 5. `labels.draw()` and `drawStrip()`. The strip skips itself if nothing changed.
 
 ## Questions you may be asked
+
+**How does tracking work?** The view is an angle and a height above the ground.
+The sky turns, so a fixed view loses the star. `aim()` asks where the star is
+now, and `follow()` points the view there. It remembers how far off it started
+and shrinks that to zero, so the star ends up exactly centred, not trailing.
+
+**What happens when a star sets while you follow it?** `moveLand()` fades the
+ground to glass. The shaders treat the sky below as a mirror of the sky above
+(`height()` in `shaders.js`), so it is drawn and dimmed the same way.
+
+**How do you know how big a star is?** We do not see it; we work it out. Its
+brightness and distance give its light output. Its colour gives its temperature,
+and hotter surfaces shine more per square metre. So light output and temperature
+give a width. `test/controls.test.js` compares six with real measurements.
+
+**Why is the Milky Way drawn once at the start?** Its cloudy texture is
+expensive. `milkyBakeFragment` paints it into a picture once, and each frame
+only looks the picture up.
 
 **Why not a normal Three.js camera?** A game camera uses perspective, which
 stretches things badly past about 90 degrees. We use a stereographic projection
@@ -156,6 +178,7 @@ legal one by an hour or two (`zoneFor()` in `places.js`).
 
 - `PALETTE` in `sky.js`: the colour of the sky at each Sun height.
 - `radius` in `starVertex` in `shaders.js`: how big stars look.
+- `VIEWS` in `views.js`: add a named view of your own. The button appears by itself.
 - `PLACES` in `places.js`: add your home town.
 - Break `skyMatrix()` on purpose (swap two signs) and run `npm test` to see
   what the tests catch.

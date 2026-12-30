@@ -18,7 +18,7 @@ export function createLabels(canvas) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     },
 
-    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, selected, radiants, meteors, smudges }) {
+    draw({ view, matrix, sky, bodies, stars, constellations, limit, naked, spread, show, landSolid, selected, radiants, meteors, smudges }) {
       ctx.clearRect(0, 0, width, height);
       const taken = [];
       const at = (dir) => project(dir, matrix, view.fov, width, height);
@@ -93,30 +93,44 @@ export function createLabels(canvas) {
         write(selected.name, selected.now, { font: `700 18px ${SANS}`, fill: '#ffb59a', dx: selected.reach + 6, dy: 5, force: true });
       }
 
-      for (const [name, az] of COMPASS) {
+      // Numbers along the grids, on the lines nearest the middle of the view.
+      const tick = (text, dir, ink) => write(text, dir, { font: `400 14px ${SANS}`, fill: ink, dx: 4, dy: -4 });
+      if (show.altaz) for (let h = -80; h <= 80; h += 10) if (h) tick(`${h < 0 ? '−' : ''}${Math.abs(h)}°`, direction(Math.round(view.az / 15) * 15, h), '#8fc4a0');
+      if (show.radec) {
+        const star = (ra, dec) => { const a = ra * Math.PI / 180, d = dec * Math.PI / 180; return applyMatrix(sky, [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)]); };
+        for (let h = 0; h < 24; h++) tick(`${h}h`, star(h * 15, 0), '#86a9dc');
+        const m = [0, 1, 2].map((i) => -(sky[i] * matrix[6] + sky[i + 3] * matrix[7] + sky[i + 6] * matrix[8])); // the middle of the view, in star axes
+        const ra = Math.round(Math.atan2(m[1], m[0]) * 12 / Math.PI) * 15;
+        for (let d = -80; d <= 80; d += 10) if (d) tick(`${d < 0 ? '−' : '+'}${Math.abs(d)}°`, star(ra, d), '#86a9dc');
+      }
+
+      if (show.compass) for (const [name, az] of COMPASS) {
         const main = az % 90 === 0;
         write(name, direction(az, 0), { font: `${main ? 700 : 400} ${main ? 18 : 15}px ${SANS}`, fill: main ? '#ece8f2' : '#a6acc6', dy: 24, align: 'center' });
       }
       for (const r of radiants) {
         if (r.name !== selected?.name) write(`${r.name} come from here`, applyMatrix(sky, r.dir), { font: `500 16px ${SANS}`, fill: '#ffb59a', align: 'center' });
       }
-      if (!show.names) return;
-
-      const above = (dir) => !show.ground || dir[1] > 0.02;
-      for (const b of bodies) {
+      const above = (dir) => !landSolid || dir[1] > 0.02;
+      if (show.planetNames && show.planets) for (const b of bodies) {
         const bright = b.mag < limit || b.name === 'Moon';
-        if (b.name !== selected?.name && bright && above(b.dir)) write(b.name, b.dir, { font: `700 16px ${SANS}`, fill: '#ffe2c4', dx: 13, dy: 5 });
+        if (b.name !== selected?.name && bright && above(b.dir)) write(show.numbers ? `${b.name} ${b.mag.toFixed(1)}` : b.name, b.dir, { font: `700 16px ${SANS}`, fill: '#ffe2c4', dx: 13, dy: 5 });
       }
 
       const reach = Math.min(limit - 1, 1.6 + 2.6 * Math.log2(80 / spread));
-      for (const s of stars) {
+      if (show.starNames) for (const s of stars) {
         if (s.mag > reach) break; // sorted by brightness, so the rest are fainter
         if (s.name === selected?.name || (!s.proper && spread > 25)) continue;
         const dir = applyMatrix(sky, s.dir);
-        if (above(dir)) write(s.proper || s.formal, dir, { font: `400 15px ${SANS}`, fill: '#d5d3e4', dx: 10, dy: 5 });
+        if (above(dir)) write(show.numbers ? `${s.proper || s.formal} ${s.mag.toFixed(1)} ${s.spectrum}` : s.proper || s.formal, dir, { font: `400 15px ${SANS}`, fill: '#d5d3e4', dx: 10, dy: 5 });
       }
 
-      if (naked < 1) return;
+      if (show.deepNames) for (const s of smudges) {
+        const dir = applyMatrix(sky, s.dir);
+        if (s.name !== selected?.name && above(dir) && (spread < 60 || s.mag < 5)) write(s.name, dir, { font: `400 15px ${SANS}`, fill: '#b9c6e8', dx: 10, dy: 5 });
+      }
+
+      if (naked < 1 || !show.figureNames) return;
       for (const c of constellations) {
         if (c.name === selected?.name || (c.rank > 2 && spread > 90)) continue;
         const dir = applyMatrix(sky, c.dir);

@@ -85,7 +85,7 @@ export function buildCatalogue(stars, names, constellations, messier = []) {
     const formal = symbol ? `${symbol}${number ?? ''} ${of}` : flamsteed ? `${flamsteed} ${of}` : '';
     list.push({
       kind: 'star', index, name: proper || formal || (hip ? `HIP ${hip}` : 'Unnamed star'),
-      proper, formal, constellation: conName[con] ?? '', spectrum, keys, dir: stars.dir(index),
+      proper, formal, hip, constellation: conName[con] ?? '', spectrum, keys, dir: stars.dir(index),
       mag: stars.mag[index], bv: stars.bv(index), dist: stars.dist[index] || null,
     });
   }
